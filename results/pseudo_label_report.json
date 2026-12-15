@@ -1,0 +1,49 @@
+{
+  "model": "C:\\Users\\yesil\\.gemini\\antigravity\\scratch\\duzce-erisebilirlik-poc\\runs\\train\\accessibility_finetune\\weights\\best.pt",
+  "confidence": 0.25,
+  "created": 131,
+  "preserved_existing_labels": 16,
+  "heldout_stems": [
+    "duzce_140578838105356",
+    "duzce_182076123802379",
+    "duzce_193701482625158",
+    "duzce_234248071804815",
+    "duzce_286252873201760",
+    "duzce_318290229774138",
+    "duzce_329870058544206",
+    "duzce_3376884355747745",
+    "duzce_394305968436752",
+    "duzce_473013353758631",
+    "duzce_513833980068507",
+    "duzce_782177775823948",
+    "duzce_871399696749722",
+    "duzce_910464366177954",
+    "duzce_948086972620930",
+    "duzce_957938228113040"
+  ],
+  "pseudo_stems": [],
+  "preserved_stems": [
+    "duzce_140578838105356",
+    "duzce_182076123802379",
+    "duzce_193701482625158",
+    "duzce_234248071804815",
+    "duzce_286252873201760",
+    "duzce_318290229774138",
+    "duzce_329870058544206",
+    "duzce_3376884355747745",
+    "duzce_394305968436752",
+    "duzce_473013353758631",
+    "duzce_513833980068507",
+    "duzce_782177775823948",
+    "duzce_871399696749722",
+    "duzce_910464366177954",
+    "duzce_948086972620930",
+    "duzce_957938228113040"
+  ],
+  "boxes_by_class": {
+    "0": 0,
+    "1": 0,
+    "2": 8,
+    "3": 3
+  }
+}

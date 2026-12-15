@@ -1,0 +1,28 @@
+# Dataset configuration for duzce-erisebilirlik-poc
+
+# Scope
+# -----
+# Decision support and mapping approach focusing on accessibility assessment.
+# The current phase limits the scope to evaluating user routes, providing
+# explainable AI (XAI) insights, and integrating a simple map interface.
+# No city‑wide planning, traffic simulation, or 3D reconstruction is included.
+
+# Classes
+# -------
+# Four target classes with fixed indices:
+#   0: curb_ramp
+#   1: missing_ramp
+#   2: obstacle
+#   3: surface_problem
+
+classes:
+  - curb_ramp
+  - missing_ramp
+  - obstacle
+  - surface_problem
+
+# Dataset paths (relative to project root)
+paths:
+  images: data/ground_truth_150/images
+  labels: data/ground_truth_150/labels
+  metadata: data/ground_truth_150/metadata.json

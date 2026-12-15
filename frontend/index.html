@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Düzce Erişilebilirlik İnceleme</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <section id="loginScreen" class="auth-screen">
+    <form id="loginForm" class="auth-card">
+      <span class="section-kicker">DÜZCE / SAKARYA</span>
+      <h1>İnceleme paneline giriş</h1>
+      <label for="loginUsername">Kullanıcı adı</label>
+      <input id="loginUsername" name="username" autocomplete="username" required>
+      <label for="loginPassword">Parola</label>
+      <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
+      <button class="primary-button" type="submit">Giriş yap</button>
+      <p id="loginError" class="auth-message" role="status"></p>
+      <small>İlk yönetici hesabı için README’deki yerel kullanıcı oluşturma komutunu kullanın.</small>
+    </form>
+  </section>
+
+  <header id="appHeader" class="topbar" hidden>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">E</span>
+      <div>
+        <p class="eyebrow">DÜZCE / SAKARYA</p>
+        <h1>Erişilebilirlik İnceleme</h1>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span>İnceleme çalışma alanı</span>
+      <code id="modelName">Model yükleniyor</code>
+      <a class="map-jump" href="#routePrototype">Konum prototipi</a>
+      <span id="currentUser"></span>
+      <button id="logoutButton" class="button-secondary" type="button">Çıkış</button>
+    </div>
+  </header>
+
+  <main id="appMain" class="page-shell" hidden>
+    <section class="summary-grid" aria-label="Veri grubu özeti">
+      <article class="summary-card">
+        <span class="summary-icon neutral" aria-hidden="true">▧</span>
+        <div><span class="summary-label">Sokak karesi</span><strong id="totalImages">0</strong></div>
+        <small id="cityCounts">Düzce 0 · Sakarya 0</small>
+      </article>
+      <article class="summary-card">
+        <span class="summary-icon neutral" aria-hidden="true">◎</span>
+        <div><span class="summary-label">Toplam tespit</span><strong id="totalDetections">0</strong></div>
+        <small>Tüm sınıflar</small>
+      </article>
+      <article class="summary-card">
+        <span class="summary-icon positive" aria-hidden="true">↗</span>
+        <div><span class="summary-label">Erişilebilir rampa</span><strong id="rampSummary">0</strong></div>
+        <small>Olumlu geçiş bilgisi</small>
+      </article>
+      <article class="summary-card">
+        <span class="summary-icon warning" aria-hidden="true">!</span>
+        <div><span class="summary-label">Geçişi zorlaştıran bulgu</span><strong id="barrierSummary">0</strong></div>
+        <small>Eksik rampa, engel, yüzey</small>
+      </article>
+    </section>
+
+    <div id="appNotice" class="app-notice" role="status" hidden></div>
+
+    <div class="workspace">
+      <aside class="left-panel panel">
+        <div class="panel-heading">
+          <div><span class="section-kicker">GÖRÜNÜM</span><h2>Filtreler</h2></div>
+          <span class="heading-icon" aria-hidden="true">☷</span>
+        </div>
+        <div class="filter-group">
+          <label for="classFilter">Tespit sınıfı</label>
+          <select id="classFilter">
+            <option>Tümü</option>
+            <option>curb_ramp</option>
+            <option>missing_ramp</option>
+            <option>obstacle</option>
+            <option>surface_problem</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="impactFilter">Erişilebilirlik etkisi</label>
+          <select id="impactFilter">
+            <option value="all">Tüm etkiler</option>
+            <option value="high">Yüksek etki</option>
+            <option value="medium">Orta etki</option>
+            <option value="info">Bilgi / olumlu</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="statusFilter">İnceleme durumu</label>
+          <select id="statusFilter">
+            <option value="all">Tüm durumlar</option>
+            <option value="pending">İncelenecek</option>
+            <option value="approved">Onaylandı</option>
+            <option value="false_positive">Hatalı tespit</option>
+          </select>
+        </div>
+        <div class="filter-group confidence-filter">
+          <div class="range-row">
+            <label for="confidence">Minimum güven</label>
+            <output id="confidenceValue">0.25</output>
+          </div>
+          <input id="confidence" type="range" min="0.10" max="0.90" value="0.25" step="0.05">
+          <div class="range-scale"><span>0.10</span><span>0.90</span></div>
+        </div>
+
+        <div class="class-breakdown">
+          <h3>Sınıf dağılımı</h3>
+          <div id="distribution" class="distribution"></div>
+        </div>
+
+        <div class="navigation">
+          <button id="previous" class="button-secondary" type="button"><span aria-hidden="true">←</span> Önceki <kbd>←</kbd></button>
+          <button id="next" class="button-secondary" type="button">Sonraki <kbd>→</kbd> <span aria-hidden="true">→</span></button>
+        </div>
+
+        <div class="run-inference">
+          <h3>Model çıkarımı</h3>
+          <label for="inferenceModel">Çalıştırılacak model</label>
+          <select id="inferenceModel">
+            <option value="fine_tuned">İnce ayarlı (best.pt)</option>
+            <option value="baseline">Baseline (yolov8n.pt)</option>
+          </select>
+          <button id="runInference" class="primary-button" type="button">Bu karede çıkarım yap</button>
+          <button id="resetInference" class="button-secondary" type="button" disabled>Önceki sonuçları göster</button>
+          <p>Çıkarım sonucu ayrı saklanır; kaynak etiket dosyaları değiştirilmez.</p>
+        </div>
+      </aside>
+
+      <section class="canvas-panel panel">
+        <div class="canvas-header">
+          <div class="image-heading">
+            <span id="imageCounter" class="image-counter">Görsel 0 / 0</span>
+            <h2 id="imageName">Görsel seçilmedi</h2>
+          </div>
+          <div id="frameDetectionCount" class="frame-count">0 bulgu</div>
+        </div>
+        <div class="frame-summary">
+          <span id="frameAccessibilitySummary">Erişilebilirlik özeti yükleniyor</span>
+        </div>
+        <div id="canvasWrap" class="canvas-wrap">
+          <div class="image-stage">
+            <img id="streetImage" alt="İncelenecek sokak görseli">
+            <img id="explainOverlay" alt="Seçili tespit için Grad-CAM ısı haritası" hidden>
+            <canvas id="boxCanvas"></canvas>
+          </div>
+          <div id="emptyCanvas" class="empty-canvas" hidden>Bu karede seçili filtrelere uyan tespit yok.</div>
+        </div>
+        <div class="canvas-legend">
+          <span><i class="legend-dot high"></i> Yüksek etki</span>
+          <span><i class="legend-dot medium"></i> Orta etki</span>
+          <span><i class="legend-dot info"></i> Erişilebilir rampa</span>
+        </div>
+      </section>
+
+      <aside class="right-panel panel">
+        <section class="review-section">
+          <div class="panel-heading">
+            <div><span class="section-kicker">KARE İNCELEMESİ</span><h2>Tespitler</h2></div>
+            <span id="detectionCount" class="count-pill">0</span>
+          </div>
+          <div id="detectionList" class="detection-list"></div>
+
+          <div class="selected-review">
+            <label for="fieldNote">Seçili bulgu için saha notu</label>
+            <textarea id="fieldNote" rows="2" maxlength="1000" placeholder="Örn. kaldırımda park etmiş araç"></textarea>
+            <label for="falsePositiveReason">Hata nedeni (hatalı tespit için)</label>
+            <select id="falsePositiveReason">
+              <option value="">Neden seçin</option>
+              <option value="wrong_class">Yanlış sınıf</option>
+              <option value="misaligned_box">Kutu konumu hatalı</option>
+              <option value="background_shadow">Arka plan / gölge</option>
+              <option value="other">Diğer</option>
+            </select>
+            <div class="review-actions">
+              <button class="status-button approve" data-status="approved" type="button" disabled>Onayla <kbd>A</kbd></button>
+              <button class="status-button danger" data-status="false_positive" type="button" disabled>Hatalı tespit <kbd>F</kbd></button>
+              <button class="status-button button-secondary" data-status="pending" type="button" disabled>Beklet <kbd>P</kbd></button>
+            </div>
+            <button id="explainButton" class="button-secondary explain-button" type="button" disabled>Seçili tespit için Grad-CAM</button>
+            <p class="report-description">Isı haritası model aktivasyonunu gösterir; tespitin doğru olduğunun kanıtı değildir.</p>
+          </div>
+        </section>
+
+        <section class="approved-report">
+          <div class="panel-heading report-heading">
+            <div><span class="section-kicker">İNCELEME İLERLEMESİ</span><h2>Doğrulama özeti</h2></div>
+          </div>
+          <p id="thresholdSummary" class="report-description">Güven eşiğine göre inceleme özeti</p>
+          <div id="reviewProgress" class="review-progress"></div>
+          <div id="falsePositiveSummary" class="reason-summary"></div>
+          <div class="model-comparison">
+            <h3>Model karşılaştırması · held-out değerlendirme</h3>
+            <div id="modelComparison" class="model-comparison-grid"></div>
+            <p class="report-description">Bu metrikler kayıtlı değerlendirme sonuçlarıdır; eşik kaydırıcısı bunları yeniden hesaplamaz.</p>
+          </div>
+        </section>
+
+        <section class="approved-report">
+          <div class="panel-heading report-heading">
+            <div><span class="section-kicker">DOĞRULANMIŞ BULGULAR</span><h2>İyileştirme raporu</h2></div>
+            <span id="approvedCount" class="count-pill">0</span>
+          </div>
+          <p class="report-description">Onaylanan bulgular dışa aktarılabilir saha kaydına dönüşür.</p>
+          <div id="approvedReport" class="detection-list"></div>
+          <div class="export-actions">
+            <a id="csvExport" href="/api/export/csv" download><span aria-hidden="true">↓</span> CSV indir</a>
+            <a id="jsonExport" href="/api/export/json" download><span aria-hidden="true">↓</span> JSON indir</a>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <section id="routePrototype" class="route-prototype panel">
+      <div class="panel-heading">
+        <div><span class="section-kicker">KONUM DENEMESİ</span><h2>GPS görsel noktaları</h2></div>
+        <button id="showMyLocation" class="button-secondary" type="button">Konumumu göster</button>
+      </div>
+      <p id="mapStatus" class="report-description">Görsel konumları yükleniyor…</p>
+      <div id="routeMap" role="application" aria-label="Düzce ve Sakarya görsel konumları haritası"></div>
+      <p class="route-safety-note">Bu prototip yalnızca görsel çekim noktalarını ve izin verirseniz mevcut konumunuzu gösterir. Doğrulanmış yaya yol ağı ve kaldırım erişilebilirlik verisi olmadığı için rota hesaplamaz ve navigasyon talimatı vermez.</p>
+    </section>
+
+    <section id="userAdmin" class="user-admin panel" hidden>
+      <div class="panel-heading">
+        <div><span class="section-kicker">YÖNETİCİ</span><h2>Kullanıcı ve rol yönetimi</h2></div>
+      </div>
+      <form id="userCreateForm" class="user-create-form">
+        <label for="newUsername">Kullanıcı adı</label>
+        <input id="newUsername" name="username" minlength="3" maxlength="64" required>
+        <label for="newPassword">Geçici parola (en az 12 karakter)</label>
+        <input id="newPassword" name="password" type="password" minlength="12" autocomplete="new-password" required>
+        <label for="newRole">Rol</label>
+        <select id="newRole" name="role">
+          <option value="reviewer">İncelemeci</option>
+          <option value="viewer">Salt okunur</option>
+          <option value="admin">Yönetici</option>
+        </select>
+        <button class="primary-button" type="submit">Kullanıcı oluştur</button>
+      </form>
+      <p id="userAdminMessage" class="auth-message" role="status"></p>
+      <div id="userList" class="user-list"></div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

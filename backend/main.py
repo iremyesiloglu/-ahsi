@@ -1,0 +1,970 @@
+import csv
+import hashlib
+import hmac
+import io
+import json
+import os
+import re
+import secrets
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from PIL import Image
+from pydantic import BaseModel, Field
+
+
+ROOT = Path(__file__).resolve().parent.parent
+IMAGE_DIR = ROOT / "data" / "ground_truth_150" / "images"
+LABEL_DIR = ROOT / "data" / "ground_truth_150" / "labels"
+DETECTION_PATH = ROOT / "results" / "detections.json"
+STATUS_PATH = ROOT / "results" / "review_status.json"
+INFERENCE_RESULTS_PATH = ROOT / "results" / "inference_results.json"
+BASELINE_METRICS_PATH = ROOT / "results" / "baseline_metrics.json"
+FINE_TUNE_METRICS_PATH = ROOT / "results" / "fine_tune_metrics.json"
+IMAGE_METADATA_PATH = ROOT / "data" / "ground_truth_150" / "metadata.json"
+AUTH_DB_PATH = ROOT / "results" / "accessibility_users.sqlite3"
+MODEL_PATH = ROOT / "runs" / "train" / "accessibility_finetune" / "weights" / "best.pt"
+BASE_MODEL_PATH = ROOT / "yolov8n.pt"
+FRONTEND_DIR = ROOT / "frontend"
+
+CLASS_NAMES = {
+    0: "curb_ramp",
+    1: "missing_ramp",
+    2: "obstacle",
+    3: "surface_problem",
+}
+ACCESSIBILITY_IMPACTS = {
+    0: "info",
+    1: "high",
+    2: "high",
+    3: "medium",
+}
+FALSE_POSITIVE_REASONS = {
+    "wrong_class": "Yanlış sınıf",
+    "misaligned_box": "Kutu konumu hatalı",
+    "background_shadow": "Arka plan / gölge",
+    "other": "Diğer",
+}
+VALID_ROLES = {"admin", "reviewer", "viewer"}
+SESSION_COOKIE = "accessibility_session"
+SESSION_TTL_SECONDS = 12 * 60 * 60
+PASSWORD_ITERATIONS = 310_000
+
+app = FastAPI(title="Düzce Erişilebilirlik İnceleme API")
+
+
+class ReviewRequest(BaseModel):
+    status: str
+    field_note: str = ""
+    reason_code: str = ""
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class UserCreateRequest(BaseModel):
+    username: str
+    password: str
+    role: str
+
+
+class UserUpdateRequest(BaseModel):
+    role: str | None = None
+    active: bool | None = None
+
+
+def init_auth_db():
+    AUTH_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('admin', 'reviewer', 'viewer')),
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                expires_at INTEGER NOT NULL
+            );
+            """
+        )
+
+
+def password_hash(password, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, PASSWORD_ITERATIONS
+    )
+    return f"pbkdf2_sha256${PASSWORD_ITERATIONS}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password, encoded_hash):
+    try:
+        algorithm, iterations, salt_hex, digest_hex = encoded_hash.split("$", 3)
+        if algorithm != "pbkdf2_sha256":
+            return False
+        expected = bytes.fromhex(digest_hex)
+        actual = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            bytes.fromhex(salt_hex),
+            int(iterations),
+        )
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def create_local_user(username, password, role):
+    username = username.strip().lower()
+    if not re.fullmatch(r"[a-z0-9._-]{3,64}", username):
+        raise ValueError("Kullanıcı adı 3-64 karakter olmalı; harf, sayı, nokta, _ ve - kullanılabilir.")
+    if role not in VALID_ROLES:
+        raise ValueError("Rol admin, reviewer veya viewer olmalıdır.")
+    if len(password) < 12:
+        raise ValueError("Parola en az 12 karakter olmalıdır.")
+    init_auth_db()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        cursor = connection.execute(
+            "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
+            (username, password_hash(password), role, int(time.time())),
+        )
+        return cursor.lastrowid
+
+
+def session_user(token):
+    if not token:
+        return None
+    init_auth_db()
+    token_digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        connection.row_factory = sqlite3.Row
+        row = connection.execute(
+            """
+            SELECT users.id, users.username, users.role
+            FROM sessions JOIN users ON users.id = sessions.user_id
+            WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND users.active = 1
+            """,
+            (token_digest, int(time.time())),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def require_user(request: Request):
+    user = session_user(request.cookies.get(SESSION_COOKIE))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Oturum açmanız gerekiyor")
+    return user
+
+
+def require_roles(*roles):
+    def role_dependency(request: Request):
+        user = require_user(request)
+        if user["role"] not in roles:
+            raise HTTPException(status_code=403, detail="Bu işlem için yetkiniz yok")
+        return user
+    return role_dependency
+
+
+def load_statuses():
+    if not STATUS_PATH.exists():
+        return {}
+    return json.loads(STATUS_PATH.read_text(encoding="utf-8"))
+
+
+def load_inference_results():
+    if not INFERENCE_RESULTS_PATH.exists():
+        return {}
+    return json.loads(INFERENCE_RESULTS_PATH.read_text(encoding="utf-8"))
+
+
+def save_statuses(statuses):
+    STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    STATUS_PATH.write_text(json.dumps(statuses, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def review_data(statuses, detection_id):
+    value = statuses.get(detection_id)
+    if isinstance(value, dict):
+        return {
+            "review_status": value.get("status", "pending"),
+            "field_note": value.get("field_note", ""),
+            "reason_code": value.get("reason_code", ""),
+        }
+    return {"review_status": value or "pending", "field_note": "", "reason_code": ""}
+
+
+def build_review_summary(records, statuses, confidence=0.25):
+    summary = {
+        name: {"total": 0, "approved": 0, "false_positive": 0, "pending": 0}
+        for name in CLASS_NAMES.values()
+    }
+    reason_counts = {code: 0 for code in FALSE_POSITIVE_REASONS}
+    for record in records:
+        for detection in record["detections"]:
+            if detection["confidence"] < confidence:
+                continue
+            class_name = detection["class_name"]
+            status = review_data(statuses, detection["id"])["review_status"]
+            if status not in {"approved", "false_positive"}:
+                status = "pending"
+            summary[class_name]["total"] += 1
+            summary[class_name][status] += 1
+            reason_code = review_data(statuses, detection["id"])["reason_code"]
+            if status == "false_positive" and reason_code in reason_counts:
+                reason_counts[reason_code] += 1
+
+    totals = {
+        key: sum(values[key] for values in summary.values())
+        for key in ("total", "approved", "false_positive", "pending")
+    }
+    return {
+        **totals,
+        "by_class": summary,
+        "false_positive_reasons": reason_counts,
+    }
+
+
+def enrich_detection(detection, statuses):
+    class_id = detection["class_id"]
+    if class_id not in ACCESSIBILITY_IMPACTS:
+        raise ValueError(f"Unknown accessibility class id: {class_id}")
+    return {
+        **detection,
+        **review_data(statuses, detection["id"]),
+        "accessibility_impact": ACCESSIBILITY_IMPACTS[class_id],
+    }
+
+
+def build_report_rows(
+    records,
+    statuses,
+    class_name="Tümü",
+    confidence=0.25,
+    review_status="approved",
+    accessibility_impact="all",
+    image_sizes=None,
+):
+    rows = []
+    for record in records:
+        image_name = Path(record["image"]).name
+        city = record.get("city") or (
+            "Sakarya" if Path(record["image"]).stem.startswith("sakarya_") else "Düzce"
+        )
+        for detection in record["detections"]:
+            state = review_data(statuses, detection["id"])
+            impact = ACCESSIBILITY_IMPACTS[detection["class_id"]]
+            if detection["confidence"] < confidence:
+                continue
+            if class_name != "Tümü" and detection["class_name"] != class_name:
+                continue
+            if review_status != "all" and state["review_status"] != review_status:
+                continue
+            if accessibility_impact != "all" and impact != accessibility_impact:
+                continue
+
+            if image_sizes and record["image"] in image_sizes:
+                image_width, image_height = image_sizes[record["image"]]
+            else:
+                with Image.open(ROOT / record["image"]) as image:
+                    image_width, image_height = image.size
+            x1, y1, x2, y2 = detection["bbox"]
+            model_version = detection.get("model_version")
+            if not model_version:
+                model_version = MODEL_PATH.name if MODEL_PATH.exists() else BASE_MODEL_PATH.name
+            rows.append({
+                "record_id": f"DET-{len(rows) + 1:04d}",
+                "city": city,
+                "image_name": image_name,
+                "class_id": detection["class_id"],
+                "class_name": detection["class_name"],
+                "confidence": round(float(detection["confidence"]), 2),
+                "accessibility_impact": impact,
+                "bbox_xywh": [
+                    round((x1 + x2) / (2 * image_width), 4),
+                    round((y1 + y2) / (2 * image_height), 4),
+                    round((x2 - x1) / image_width, 4),
+                    round((y2 - y1) / image_height, 4),
+                ],
+                "review_status": state["review_status"],
+                "model_version": model_version,
+                "field_note": state["field_note"],
+            })
+    return rows
+
+
+def apply_inference_results(records):
+    inference_results = load_inference_results()
+    return [
+        {
+            **record,
+            "detections": inference_results[record["image"]]["detections"],
+            "detection_source": "model_inference",
+            "inference_model": inference_results[record["image"]]["model"],
+        }
+        if record["image"] in inference_results
+        else record
+        for record in records
+    ]
+
+
+def load_records():
+    if DETECTION_PATH.exists():
+        return apply_inference_results(
+            json.loads(DETECTION_PATH.read_text(encoding="utf-8"))
+        )
+
+    records = []
+    for image_path in sorted(IMAGE_DIR.iterdir()):
+        if image_path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".bmp", ".webp"}:
+            continue
+        detections = []
+        label_path = LABEL_DIR / f"{image_path.stem}.txt"
+        if label_path.exists():
+            with Image.open(image_path) as image:
+                width, height = image.size
+            for index, line in enumerate(label_path.read_text(encoding="utf-8").splitlines()):
+                parts = line.strip().split()
+                if len(parts) != 5:
+                    continue
+                class_id = int(parts[0])
+                if class_id not in CLASS_NAMES:
+                    continue
+                cx, cy, bw, bh = map(float, parts[1:])
+                detections.append({
+                    "id": f"{image_path.stem}-{index}",
+                    "class_id": class_id,
+                    "class_name": CLASS_NAMES[class_id],
+                    "confidence": 1.0,
+                    "bbox": [
+                        (cx - bw / 2) * width,
+                        (cy - bh / 2) * height,
+                        (cx + bw / 2) * width,
+                        (cy + bh / 2) * height,
+                    ],
+                })
+        records.append({
+            "image": str(image_path.relative_to(ROOT).as_posix()),
+            "city": "Sakarya" if image_path.stem.startswith("sakarya_") else "Düzce",
+            "detections": detections,
+        })
+
+    DETECTION_PATH.parent.mkdir(parents=True, exist_ok=True)
+    DETECTION_PATH.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
+    return apply_inference_results(records)
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    user = session_user(request.cookies.get(SESSION_COOKIE))
+    return {"authenticated": user is not None, "user": user}
+
+
+@app.post("/api/auth/login")
+def auth_login(request: Request, payload: LoginRequest):
+    init_auth_db()
+    username = payload.username.strip().lower()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        connection.row_factory = sqlite3.Row
+        row = connection.execute(
+            "SELECT id, username, password_hash, role FROM users WHERE username = ? AND active = 1",
+            (username,),
+        ).fetchone()
+    if row is None or not verify_password(payload.password, row["password_hash"]):
+        raise HTTPException(status_code=401, detail="Kullanıcı adı veya parola hatalı")
+
+    token = secrets.token_urlsafe(32)
+    token_digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires_at = int(time.time()) + SESSION_TTL_SECONDS
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        connection.execute("DELETE FROM sessions WHERE expires_at <= ?", (int(time.time()),))
+        connection.execute(
+            "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+            (token_digest, row["id"], expires_at),
+        )
+    response = JSONResponse({
+        "authenticated": True,
+        "user": {"id": row["id"], "username": row["username"], "role": row["role"]},
+    })
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        secure=os.environ.get("AUTH_COOKIE_SECURE", "").lower() in {"1", "true", "yes"},
+        samesite="strict",
+        path="/",
+    )
+    return response
+
+
+@app.post("/api/auth/logout")
+def auth_logout(request: Request):
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        token_digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        init_auth_db()
+        with sqlite3.connect(AUTH_DB_PATH) as connection:
+            connection.execute("DELETE FROM sessions WHERE token_hash = ?", (token_digest,))
+    response = JSONResponse({"authenticated": False})
+    response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="strict")
+    return response
+
+
+@app.get("/api/users")
+def list_users(user: dict = Depends(require_roles("admin"))):
+    init_auth_db()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            "SELECT id, username, role, active, created_at FROM users ORDER BY username"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.post("/api/users", status_code=201)
+def add_user(payload: UserCreateRequest, user: dict = Depends(require_roles("admin"))):
+    try:
+        user_id = create_local_user(payload.username, payload.password, payload.role)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except sqlite3.IntegrityError as error:
+        raise HTTPException(status_code=409, detail="Bu kullanıcı adı zaten kayıtlı") from error
+    return {"id": user_id, "username": payload.username.strip().lower(), "role": payload.role}
+
+
+@app.patch("/api/users/{user_id}")
+def update_user(
+    user_id: int,
+    payload: UserUpdateRequest,
+    user: dict = Depends(require_roles("admin")),
+):
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="Güncellenecek bir alan gönderilmedi")
+    if any(value is None for value in updates.values()):
+        raise HTTPException(status_code=400, detail="Kullanıcı alanları boş bırakılamaz")
+    if "role" in updates and updates["role"] not in VALID_ROLES:
+        raise HTTPException(status_code=400, detail="Geçersiz rol")
+    if user_id == user["id"] and (
+        updates.get("role", "admin") != "admin" or updates.get("active", True) is False
+    ):
+        raise HTTPException(status_code=400, detail="Kendi yönetici hesabınızı değiştiremezsiniz")
+
+    init_auth_db()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        connection.row_factory = sqlite3.Row
+        target = connection.execute(
+            "SELECT id, role, active FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        if target is None:
+            raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı")
+        becomes_admin = updates.get("role", target["role"]) == "admin"
+        remains_active = updates.get("active", bool(target["active"]))
+        if target["role"] == "admin" and target["active"] and (not becomes_admin or not remains_active):
+            active_admins = connection.execute(
+                "SELECT COUNT(*) FROM users WHERE role = 'admin' AND active = 1"
+            ).fetchone()[0]
+            if active_admins <= 1:
+                raise HTTPException(status_code=400, detail="Son aktif yöneticiyi devre dışı bırakamazsınız")
+        assignments = ", ".join(f"{key} = ?" for key in updates)
+        values = [int(value) if key == "active" else value for key, value in updates.items()]
+        connection.execute(f"UPDATE users SET {assignments} WHERE id = ?", [*values, user_id])
+    return {"id": user_id, **updates}
+
+
+@app.get("/api/meta")
+def meta(user: dict = Depends(require_user)):
+    records = load_records()
+    detections = [item for record in records for item in record["detections"]]
+    distribution = {name: 0 for name in CLASS_NAMES.values()}
+    for detection in detections:
+        distribution[detection["class_name"]] += 1
+    city_counts = {"Düzce": 0, "Sakarya": 0}
+    for record in records:
+        city = record.get("city")
+        if city in city_counts:
+            city_counts[city] += 1
+    accessible_ramps = distribution["curb_ramp"]
+    access_barriers = sum(
+        distribution[class_name]
+        for class_name in ("missing_ramp", "obstacle", "surface_problem")
+    )
+    return {
+        "project": "Düzce / Sakarya Erişilebilirlik İnceleme",
+        "active_model": str(MODEL_PATH.relative_to(ROOT)) if MODEL_PATH.exists() else "yolov8n.pt",
+        "images": len(records),
+        "detections": len(detections),
+        "distribution": distribution,
+        "city_counts": city_counts,
+        "accessible_ramps": accessible_ramps,
+        "access_barriers": access_barriers,
+        "available_models": {
+            "fine_tuned": MODEL_PATH.exists(),
+            "baseline": BASE_MODEL_PATH.exists(),
+        },
+    }
+
+
+@app.get("/api/model-metrics")
+def model_metrics(user: dict = Depends(require_user)):
+    def read_metrics(path):
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    return {
+        "baseline": read_metrics(BASELINE_METRICS_PATH),
+        "fine_tuned": read_metrics(FINE_TUNE_METRICS_PATH),
+    }
+
+
+@app.get("/api/geo-images")
+def geo_images(user: dict = Depends(require_user)):
+    if not IMAGE_METADATA_PATH.exists():
+        return []
+    output = []
+    for item in json.loads(IMAGE_METADATA_PATH.read_text(encoding="utf-8")):
+        coordinates = item.get("geometry", {}).get("coordinates", [])
+        if len(coordinates) != 2:
+            continue
+        try:
+            longitude, latitude = map(float, coordinates)
+        except (TypeError, ValueError):
+            continue
+        if not (-180 <= longitude <= 180 and -90 <= latitude <= 90):
+            continue
+        image_path = item.get("filepath", "").replace("\\", "/")
+        if not image_path.startswith("data/ground_truth_150/images/"):
+            continue
+        output.append({
+            "image": image_path,
+            "city": "Sakarya" if item.get("city") == "sakarya" else "Düzce",
+            "latitude": latitude,
+            "longitude": longitude,
+        })
+    return output
+
+
+@app.get("/api/review/summary")
+def review_summary(
+    confidence: float = Query(0.25, ge=0.0, le=1.0),
+    user: dict = Depends(require_user),
+):
+    return build_review_summary(load_records(), load_statuses(), confidence)
+
+
+@app.get("/api/images")
+def images(
+    class_name: str = "Tümü",
+    confidence: float = Query(0.25, ge=0.0, le=1.0),
+    review_status: str = "all",
+    accessibility_impact: str = "all",
+    user: dict = Depends(require_user),
+):
+    records = load_records()
+    statuses = load_statuses()
+    output = []
+    for record in records:
+        filtered = [
+            enrich_detection(detection, statuses)
+            for detection in record["detections"]
+            if detection["confidence"] >= confidence
+            and (class_name == "Tümü" or detection["class_name"] == class_name)
+            and (
+                accessibility_impact == "all"
+                or ACCESSIBILITY_IMPACTS[detection["class_id"]] == accessibility_impact
+            )
+            and (
+                review_status == "all"
+                or review_data(statuses, detection["id"])["review_status"] == review_status
+            )
+        ]
+        output.append({**record, "detections": filtered})
+    return output
+
+
+@app.get("/api/detections")
+def detections(
+    image: str,
+    class_name: str = "Tümü",
+    confidence: float = Query(0.25, ge=0.0, le=1.0),
+    review_status: str = "all",
+    accessibility_impact: str = "all",
+    user: dict = Depends(require_user),
+):
+    statuses = load_statuses()
+    for record in load_records():
+        if record["image"] == image:
+            filtered = [
+                enrich_detection(detection, statuses)
+                for detection in record["detections"]
+                if detection["confidence"] >= confidence
+                and (class_name == "Tümü" or detection["class_name"] == class_name)
+                and (
+                    accessibility_impact == "all"
+                    or ACCESSIBILITY_IMPACTS[detection["class_id"]] == accessibility_impact
+                )
+                and (
+                    review_status == "all"
+                    or review_data(statuses, detection["id"])["review_status"] == review_status
+                )
+            ]
+            return {"image": image, "detections": filtered}
+    raise HTTPException(status_code=404, detail="Görsel bulunamadı")
+
+
+@app.get("/api/report/approved")
+def approved_report(
+    class_name: str = "Tümü",
+    confidence: float = Query(0.25, ge=0.0, le=1.0),
+    accessibility_impact: str = "all",
+    user: dict = Depends(require_user),
+):
+    return build_report_rows(
+        load_records(),
+        load_statuses(),
+        class_name,
+        confidence,
+        review_status="approved",
+        accessibility_impact=accessibility_impact,
+    )
+
+
+@app.post("/api/review/{detection_id}")
+def review(
+    detection_id: str,
+    request: ReviewRequest,
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    allowed = {"approved", "false_positive", "pending"}
+    if request.status not in allowed:
+        raise HTTPException(status_code=400, detail="Geçersiz inceleme durumu")
+    if request.status == "false_positive" and request.reason_code not in FALSE_POSITIVE_REASONS:
+        raise HTTPException(status_code=400, detail="Hatalı tespit için bir neden seçin")
+    if request.status != "false_positive" and request.reason_code:
+        raise HTTPException(status_code=400, detail="Hata nedeni yalnızca hatalı tespit için kullanılabilir")
+    statuses = load_statuses()
+    valid_ids = {
+        detection["id"]
+        for record in load_records()
+        for detection in record["detections"]
+    }
+    if detection_id not in valid_ids:
+        raise HTTPException(status_code=404, detail="Tespit bulunamadı")
+    statuses[detection_id] = {
+        "status": request.status,
+        "field_note": request.field_note.strip(),
+        "reason_code": request.reason_code if request.status == "false_positive" else "",
+    }
+    save_statuses(statuses)
+    return {"id": detection_id, **statuses[detection_id]}
+
+
+def resolve_dataset_image(image):
+    if ".." in Path(image).parts:
+        raise HTTPException(status_code=400, detail="Geçersiz görsel yolu")
+    image_path = (ROOT / image).resolve()
+    try:
+        image_path.relative_to(IMAGE_DIR.resolve())
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="Yalnızca veri kümesindeki görseller kullanılabilir") from error
+    if not image_path.is_file():
+        raise HTTPException(status_code=404, detail="Görsel bulunamadı")
+    return image_path
+
+
+@app.post("/api/infer")
+def infer(
+    image: str,
+    confidence: float = Query(0.25, ge=0.0, le=1.0),
+    model: str = "fine_tuned",
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    image_path = resolve_dataset_image(image)
+    if model not in {"fine_tuned", "baseline"}:
+        raise HTTPException(status_code=400, detail="Geçersiz model seçimi")
+
+    model_path = MODEL_PATH if model == "fine_tuned" else BASE_MODEL_PATH
+    if not model_path.is_file():
+        raise HTTPException(status_code=503, detail="Seçilen model ağırlığı bulunamadı")
+
+    os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
+    from ultralytics import YOLO
+
+    model = YOLO(str(model_path))
+    results = model.predict(source=str(image_path), conf=confidence, verbose=False)
+    detections = []
+    run_id = uuid.uuid4().hex[:10]
+    if results:
+        result = results[0]
+        for index, box in enumerate(result.boxes):
+            class_id = int(box.cls.item())
+            if class_id not in CLASS_NAMES:
+                continue
+            x1, y1, x2, y2 = box.xyxy[0].tolist()
+            detections.append({
+                "id": f"{image_path.stem}-infer-{run_id}-{index}",
+                "class_id": class_id,
+                "class_name": CLASS_NAMES[class_id],
+                "confidence": float(box.conf.item()),
+                "accessibility_impact": ACCESSIBILITY_IMPACTS[class_id],
+                "model_version": model_path.name,
+                "source": "model_inference",
+                "bbox": [x1, y1, x2, y2],
+            })
+
+    inference_results = load_inference_results()
+    inference_results[image] = {
+        "model": model_path.name,
+        "detections": detections,
+    }
+    INFERENCE_RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    INFERENCE_RESULTS_PATH.write_text(
+        json.dumps(inference_results, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return {
+        "image": image,
+        "model": model_path.name,
+        "detections": detections,
+    }
+
+
+@app.post("/api/infer/reset")
+def reset_inference(image: str, user: dict = Depends(require_roles("admin", "reviewer"))):
+    resolve_dataset_image(image)
+    inference_results = load_inference_results()
+    if image not in inference_results:
+        return {"image": image, "reset": False}
+    del inference_results[image]
+    INFERENCE_RESULTS_PATH.write_text(
+        json.dumps(inference_results, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return {"image": image, "reset": True}
+
+
+def create_gradcam_overlay(image_path, detection, model_path):
+    import cv2
+    import numpy as np
+    import torch
+    from ultralytics import YOLO
+
+    image = cv2.imread(str(image_path))
+    if image is None:
+        raise HTTPException(status_code=422, detail="Görsel Grad-CAM için okunamadı")
+    height, width = image.shape[:2]
+    input_size = 640
+    scale = min(input_size / width, input_size / height)
+    resized_width = int(round(width * scale))
+    resized_height = int(round(height * scale))
+    resized = cv2.resize(image, (resized_width, resized_height))
+    pad_width = input_size - resized_width
+    pad_height = input_size - resized_height
+    left = int(round(pad_width / 2 - 0.1))
+    top = int(round(pad_height / 2 - 0.1))
+    letterboxed = np.full((input_size, input_size, 3), 114, dtype=np.uint8)
+    letterboxed[top:top + resized_height, left:left + resized_width] = resized
+    rgb = letterboxed[:, :, ::-1].copy()
+    tensor = torch.from_numpy(rgb).permute(2, 0, 1).float().unsqueeze(0).div_(255.0)
+    tensor.requires_grad_(True)
+
+    os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
+    model = YOLO(str(model_path)).model.eval()
+    target_layer = model.model[-2]
+    activations = []
+    handle = target_layer.register_forward_hook(
+        lambda _module, _inputs, output: activations.append(output)
+    )
+    try:
+        model.zero_grad(set_to_none=True)
+        output = model(tensor)
+        prediction = output[0] if isinstance(output, tuple) else output
+        class_id = int(detection["class_id"])
+        if prediction.ndim != 3 or prediction.shape[1] < 4 + len(CLASS_NAMES):
+            raise RuntimeError("Model çıktısı Grad-CAM için beklenen YOLO biçiminde değil")
+        if not activations or not activations[0].requires_grad:
+            raise RuntimeError("Model katmanından Grad-CAM gradyanı alınamadı")
+
+        x1, y1, x2, y2 = detection["bbox"]
+        target_box = np.array([
+            (x1 + x2) / 2 * scale + left,
+            (y1 + y2) / 2 * scale + top,
+            (x2 - x1) * scale,
+            (y2 - y1) * scale,
+        ])
+        boxes = prediction[0, :4, :].transpose(0, 1)
+        box_x1 = boxes[:, 0] - boxes[:, 2] / 2
+        box_y1 = boxes[:, 1] - boxes[:, 3] / 2
+        box_x2 = boxes[:, 0] + boxes[:, 2] / 2
+        box_y2 = boxes[:, 1] + boxes[:, 3] / 2
+        target_x1 = target_box[0] - target_box[2] / 2
+        target_y1 = target_box[1] - target_box[3] / 2
+        target_x2 = target_box[0] + target_box[2] / 2
+        target_y2 = target_box[1] + target_box[3] / 2
+        intersection = (
+            (torch.minimum(box_x2, torch.tensor(target_x2, device=boxes.device))
+             - torch.maximum(box_x1, torch.tensor(target_x1, device=boxes.device))).clamp(min=0)
+            * (torch.minimum(box_y2, torch.tensor(target_y2, device=boxes.device))
+               - torch.maximum(box_y1, torch.tensor(target_y1, device=boxes.device))).clamp(min=0)
+        )
+        box_area = boxes[:, 2] * boxes[:, 3]
+        target_area = target_box[2] * target_box[3]
+        iou = intersection / (box_area + target_area - intersection + 1e-6)
+        target_index = int(iou.argmax().item())
+        target_score = prediction[0, 4 + class_id, target_index]
+        gradients = torch.autograd.grad(target_score, activations[0])[0]
+        weights = gradients.mean(dim=(2, 3), keepdim=True)
+        cam = torch.relu((weights * activations[0]).sum(dim=1))[0].detach().cpu().numpy()
+    finally:
+        handle.remove()
+
+    cam = cv2.resize(cam, (input_size, input_size))
+    cam = cam[top:top + resized_height, left:left + resized_width]
+    cam = cv2.resize(cam, (width, height))
+    cam_max = float(cam.max())
+    if cam_max > 0:
+        cam = (cam / cam_max * 255).astype(np.uint8)
+    else:
+        cam = np.zeros((height, width), dtype=np.uint8)
+    heatmap = cv2.applyColorMap(cam, cv2.COLORMAP_JET)
+    overlay = cv2.addWeighted(image, 0.62, heatmap, 0.38, 0)
+    encoded, buffer = cv2.imencode(".png", overlay)
+    if not encoded:
+        raise RuntimeError("Grad-CAM görseli üretilemedi")
+    return buffer.tobytes()
+
+
+@app.get("/api/explain/{detection_id}")
+def explain_detection(
+    detection_id: str,
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    record = next(
+        (
+            record
+            for record in load_records()
+            if any(detection["id"] == detection_id for detection in record["detections"])
+        ),
+        None,
+    )
+    if record is None:
+        raise HTTPException(status_code=404, detail="Tespit bulunamadı")
+    detection = next(
+        item for item in record["detections"] if item["id"] == detection_id
+    )
+    model_path = (
+        BASE_MODEL_PATH
+        if detection.get("model_version") == BASE_MODEL_PATH.name
+        else MODEL_PATH if MODEL_PATH.exists() else BASE_MODEL_PATH
+    )
+    if not model_path.is_file():
+        raise HTTPException(status_code=503, detail="Model ağırlığı bulunamadı")
+    image_path = (ROOT / record["image"]).resolve()
+    content = create_gradcam_overlay(image_path, detection, model_path)
+    return Response(content=content, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+def build_csv_content(
+    records,
+    statuses,
+    class_name="Tümü",
+    confidence=0.25,
+    review_status="all",
+    accessibility_impact="all",
+    image_sizes=None,
+):
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer)
+    rows = build_report_rows(
+        records,
+        statuses,
+        class_name,
+        confidence,
+        review_status,
+        accessibility_impact,
+        image_sizes,
+    )
+    headers = list(rows[0]) if rows else [
+        "record_id", "city", "image_name", "class_id", "class_name", "confidence",
+        "accessibility_impact", "bbox_xywh", "review_status", "model_version", "field_note",
+    ]
+    writer.writerow(headers)
+    for row in rows:
+        values = [row[header] for header in headers]
+        bbox_index = headers.index("bbox_xywh")
+        values[bbox_index] = ",".join(f"{value:.4f}" for value in row["bbox_xywh"])
+        writer.writerow(values)
+    return buffer.getvalue()
+
+
+@app.get("/api/export/csv")
+def export_csv(
+    class_name: str = "Tümü",
+    confidence: float = Query(0.25, ge=0.0, le=1.0),
+    review_status: str = "approved",
+    accessibility_impact: str = "all",
+    user: dict = Depends(require_user),
+):
+    content = build_csv_content(
+        load_records(),
+        load_statuses(),
+        class_name,
+        confidence,
+        review_status,
+        accessibility_impact,
+    )
+    return Response(
+        content="\ufeff" + content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="duzce_erisebilirlik_tespitleri.csv"'},
+    )
+
+
+@app.get("/api/export/json")
+def export_json(
+    class_name: str = "Tümü",
+    confidence: float = Query(0.25, ge=0.0, le=1.0),
+    review_status: str = "approved",
+    accessibility_impact: str = "all",
+    user: dict = Depends(require_user),
+):
+    output = build_report_rows(
+        load_records(),
+        load_statuses(),
+        class_name,
+        confidence,
+        review_status,
+        accessibility_impact,
+    )
+    return Response(
+        content=json.dumps(output, ensure_ascii=False, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="duzce_erisebilirlik_tespitleri.json"'},
+    )
+
+
+@app.middleware("http")
+async def protect_dataset_images(request: Request, call_next):
+    if request.url.path.startswith("/data/") and session_user(
+        request.cookies.get(SESSION_COOKIE)
+    ) is None:
+        return JSONResponse(status_code=401, content={"detail": "Oturum açmanız gerekiyor"})
+    return await call_next(request)
+
+
+app.mount("/data", StaticFiles(directory=ROOT / "data"), name="data")
+app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
