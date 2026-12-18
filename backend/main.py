@@ -366,6 +366,67 @@ def load_records():
     return apply_inference_results(records)
 
 
+def load_geo_points():
+    if not IMAGE_METADATA_PATH.exists():
+        return []
+
+    output = []
+    for item in json.loads(IMAGE_METADATA_PATH.read_text(encoding="utf-8")):
+        if not isinstance(item, dict):
+            continue
+        geometry = item.get("geometry")
+        coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+        if not isinstance(coordinates, (list, tuple)) or len(coordinates) != 2:
+            continue
+        try:
+            longitude, latitude = map(float, coordinates)
+        except (TypeError, ValueError):
+            continue
+        if not (-180 <= longitude <= 180 and -90 <= latitude <= 90):
+            continue
+        raw_image_path = item.get("filepath")
+        if not isinstance(raw_image_path, str):
+            continue
+        image_path = raw_image_path.replace("\\", "/")
+        if not image_path.startswith("data/ground_truth_150/images/"):
+            continue
+        output.append({
+            "image": image_path,
+            "city": "Sakarya" if item.get("city") == "sakarya" else "Düzce",
+            "latitude": latitude,
+            "longitude": longitude,
+        })
+    return output
+
+
+def records_in_map_bounds(records, bounds):
+    if bounds is None:
+        return records
+
+    try:
+        coordinates = [float(value) for value in bounds.split(",")]
+    except (AttributeError, ValueError):
+        raise HTTPException(status_code=422, detail="Harita alanı koordinatları geçersiz") from None
+    if len(coordinates) != 4:
+        raise HTTPException(status_code=422, detail="Harita alanı dört koordinat içermelidir")
+
+    west, south, east, north = coordinates
+    if (
+        not (-180 <= west < east <= 180)
+        or not (-90 <= south < north <= 90)
+    ):
+        raise HTTPException(status_code=422, detail="Harita alanı koordinat aralığı geçersiz")
+
+    points_by_image = {point["image"]: point for point in load_geo_points()}
+    return [
+        record
+        for record in records
+        if (point := points_by_image.get(record["image"])) is not None
+        and west <= point["longitude"] <= east
+        and south <= point["latitude"] <= north
+    ]
+
+
 @app.get("/api/auth/me")
 def auth_me(request: Request):
     user = session_user(request.cookies.get(SESSION_COOKIE))
@@ -486,8 +547,8 @@ def update_user(
 
 
 @app.get("/api/meta")
-def meta(user: dict = Depends(require_user)):
-    records = load_records()
+def meta(bbox: str | None = None, user: dict = Depends(require_user)):
+    records = records_in_map_bounds(load_records(), bbox)
     detections = [item for record in records for item in record["detections"]]
     distribution = {name: 0 for name in CLASS_NAMES.values()}
     for detection in detections:
@@ -533,37 +594,37 @@ def model_metrics(user: dict = Depends(require_user)):
 
 @app.get("/api/geo-images")
 def geo_images(user: dict = Depends(require_user)):
-    if not IMAGE_METADATA_PATH.exists():
-        return []
-    output = []
-    for item in json.loads(IMAGE_METADATA_PATH.read_text(encoding="utf-8")):
-        coordinates = item.get("geometry", {}).get("coordinates", [])
-        if len(coordinates) != 2:
-            continue
-        try:
-            longitude, latitude = map(float, coordinates)
-        except (TypeError, ValueError):
-            continue
-        if not (-180 <= longitude <= 180 and -90 <= latitude <= 90):
-            continue
-        image_path = item.get("filepath", "").replace("\\", "/")
-        if not image_path.startswith("data/ground_truth_150/images/"):
-            continue
-        output.append({
-            "image": image_path,
-            "city": "Sakarya" if item.get("city") == "sakarya" else "Düzce",
-            "latitude": latitude,
-            "longitude": longitude,
-        })
+    records_by_image = {record["image"]: record for record in load_records()}
+    statuses = load_statuses()
+    output = load_geo_points()
+    for point in output:
+        record = records_by_image.get(point["image"], {})
+        problems = [
+            detection
+            for detection in record.get("detections", [])
+            if detection["class_id"] in {1, 2, 3}
+            and review_data(statuses, detection["id"])["review_status"] != "false_positive"
+        ]
+        point["problem_count"] = len(problems)
+        point["approved_problem_count"] = sum(
+            review_data(statuses, detection["id"])["review_status"] == "approved"
+            for detection in problems
+        )
+        point["pending_problem_count"] = sum(
+            review_data(statuses, detection["id"])["review_status"] == "pending"
+            for detection in problems
+        )
     return output
 
 
 @app.get("/api/review/summary")
 def review_summary(
     confidence: float = Query(0.25, ge=0.0, le=1.0),
+    bbox: str | None = None,
     user: dict = Depends(require_user),
 ):
-    return build_review_summary(load_records(), load_statuses(), confidence)
+    records = records_in_map_bounds(load_records(), bbox)
+    return build_review_summary(records, load_statuses(), confidence)
 
 
 @app.get("/api/images")
@@ -572,9 +633,10 @@ def images(
     confidence: float = Query(0.25, ge=0.0, le=1.0),
     review_status: str = "all",
     accessibility_impact: str = "all",
+    bbox: str | None = None,
     user: dict = Depends(require_user),
 ):
-    records = load_records()
+    records = records_in_map_bounds(load_records(), bbox)
     statuses = load_statuses()
     output = []
     for record in records:
@@ -631,10 +693,11 @@ def approved_report(
     class_name: str = "Tümü",
     confidence: float = Query(0.25, ge=0.0, le=1.0),
     accessibility_impact: str = "all",
+    bbox: str | None = None,
     user: dict = Depends(require_user),
 ):
     return build_report_rows(
-        load_records(),
+        records_in_map_bounds(load_records(), bbox),
         load_statuses(),
         class_name,
         confidence,
@@ -917,10 +980,11 @@ def export_csv(
     confidence: float = Query(0.25, ge=0.0, le=1.0),
     review_status: str = "approved",
     accessibility_impact: str = "all",
+    bbox: str | None = None,
     user: dict = Depends(require_user),
 ):
     content = build_csv_content(
-        load_records(),
+        records_in_map_bounds(load_records(), bbox),
         load_statuses(),
         class_name,
         confidence,
@@ -940,10 +1004,11 @@ def export_json(
     confidence: float = Query(0.25, ge=0.0, le=1.0),
     review_status: str = "approved",
     accessibility_impact: str = "all",
+    bbox: str | None = None,
     user: dict = Depends(require_user),
 ):
     output = build_report_rows(
-        load_records(),
+        records_in_map_bounds(load_records(), bbox),
         load_statuses(),
         class_name,
         confidence,

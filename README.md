@@ -67,13 +67,41 @@ Model karşılaştırması `results/baseline_metrics.json` ve
 `results/fine_tune_metrics.json` içindeki kayıtlı değerlendirme metriklerini
 gösterir; bu değerler güven eşiği değiştirilince yeniden hesaplanmaz.
 
-### Konum prototipi, Grad-CAM ve yerel roller
+### Belediye kullanım senaryosu: haritadan alan seçme
 
-Harita, `metadata.json` içindeki GPS koordinatlı kareleri gösterir. Kullanıcı
-isterse tarayıcı konum izniyle yalnızca kendi konumunu haritada gösterebilir.
-Prototip rota üretmez: doğrulanmış yaya yol ağı ve kaldırım erişilebilirlik
-verisi bulunmadığından gerçek yönlendirme talimatı sunulmaz. Harita altlığı
-OpenStreetMap tarafından sağlanır.
+1. Girişten sonra ilk olarak harita açılır; başlangıç görünümü Düzce'ye odaklanır.
+   Noktaların renkleri onaylı sorunları, inceleme bekleyen bulguları ve açık
+   sorunu olmayan kareleri ayırır. Harita taşınıp Sakarya noktalarına da gidilebilir.
+2. **Haritadan alan seç** düğmesini açıp haritada dikdörtgen bir alan çizer.
+   Uygulama yalnızca bu alanın GPS koordinatı bulunan karelerini ve tespitlerini
+   gösterir; üst özet, doğrulama özeti, onaylı iyileştirme raporu ve CSV/JSON
+   indirmeleri de aynı alanla filtrelenir. Haritanın altında güven eşiğine göre
+   sınıf başına toplam, onaylı, bekleyen ve hatalı bulguların dökümü görünür.
+3. Bir harita noktasına tıklayarak sokak karesini ve model tespitlerini inceler.
+   Yetkili incelemeci bulguyu onaylayabilir, hatalı olarak işaretleyebilir veya
+   bekletebilir. Hatalı tespitler sorun sayımına ve onaylı rapora dahil edilmez;
+   henüz onaylanmayan model bulguları ekranda inceleme bekliyor olarak belirtilir.
+4. **Alan seçimini temizle** tüm veri kümesine geri döner.
+
+Örnek sunum akışı: giriş yap → haritada alan seç → onaylı ve bekleyen sorun
+sayılarını açıkla → bir noktayı açıp kutu tespitlerini göster → onaylı bulguların
+CSV raporunu indir. Harita alanı dikdörtgendir; gerçek yaya rotası üretmez.
+GPS verisi olmayan kareler alan filtresine dahil edilmez. Veri, doğrulanmış
+belediye envanteri değil prototip veri kümesidir.
+
+Kodun anlatımında başlangıç noktaları:
+
+- `backend/main.py`: FastAPI uçları, GPS alan filtresi, tespit/inceleme kuralları
+  ve CSV/JSON raporu.
+- `frontend/index.html`, `frontend/app.js`, `frontend/styles.css`: harita, alan
+  seçimi, inceleme paneli ve kullanıcı etkileşimi.
+- `tests/test_backend.py`: alan seçiminin GPS'e göre kayıtları daralttığını ve
+  geçersiz koordinat sınırlarının reddedildiğini doğrulayan testler.
+
+### Grad-CAM ve yerel roller
+
+Harita altlığı OpenStreetMap tarafından sağlanır. Kullanıcı isterse tarayıcı
+konum izniyle yalnızca kendi konumunu haritada gösterebilir.
 
 Seçili tespit için Grad-CAM ısı haritası isteğe bağlı olarak açılabilir. Bu,
 modelin ilgili sınıf için aktivasyonunu görselleştirir; açıklama, tespitin doğru

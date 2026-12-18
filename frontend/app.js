@@ -31,6 +31,13 @@ let selectedDetectionId = null;
 let approvedReports = [];
 let routeMap = null;
 let locationMarker = null;
+let geoPoints = [];
+let geoMarkers = [];
+let selectedRegionBounds = null;
+let selectedRegionRectangle = null;
+let draftRegionRectangle = null;
+let draftRegionStart = null;
+let regionSelectionActive = false;
 let currentUser = null;
 
 const classFilter = document.querySelector("#classFilter");
@@ -102,7 +109,8 @@ async function startSession(user) {
 }
 
 async function loadMeta() {
-  meta = await fetchJson("/api/meta");
+  const params = addRegionBounds(new URLSearchParams());
+  meta = await fetchJson(`/api/meta?${params}`);
   document.querySelector("#modelName").textContent = `Model: ${meta.active_model}`;
   document.querySelector("#totalImages").textContent = meta.images;
   document.querySelector("#totalDetections").textContent = meta.detections;
@@ -127,12 +135,26 @@ async function loadMeta() {
 }
 
 function imageParams() {
-  return new URLSearchParams({
+  return addRegionBounds(new URLSearchParams({
     class_name: classFilter.value,
     confidence: confidence.value,
     review_status: statusFilter.value,
     accessibility_impact: impactFilter.value,
-  });
+  }));
+}
+
+function addRegionBounds(params) {
+  if (selectedRegionBounds) {
+    const southWest = selectedRegionBounds.getSouthWest();
+    const northEast = selectedRegionBounds.getNorthEast();
+    params.set("bbox", [
+      southWest.lng,
+      southWest.lat,
+      northEast.lng,
+      northEast.lat,
+    ].join(","));
+  }
+  return params;
 }
 
 async function loadImages() {
@@ -286,12 +308,12 @@ function renderDetectionList(detections) {
 }
 
 function updateExportLinks() {
-  const params = new URLSearchParams({
+  const params = addRegionBounds(new URLSearchParams({
     class_name: classFilter.value,
     confidence: confidence.value,
     accessibility_impact: impactFilter.value,
     review_status: "approved",
-  });
+  }));
   document.querySelector("#csvExport").href = `/api/export/csv?${params}`;
   document.querySelector("#jsonExport").href = `/api/export/json?${params}`;
 }
@@ -307,11 +329,11 @@ function escapeHtml(value) {
 }
 
 async function loadApprovedReports() {
-  const params = new URLSearchParams({
+  const params = addRegionBounds(new URLSearchParams({
     class_name: classFilter.value,
     confidence: confidence.value,
     accessibility_impact: impactFilter.value,
-  });
+  }));
   approvedReports = await fetchJson(`/api/report/approved?${params}`);
   const container = document.querySelector("#approvedReport");
   document.querySelector("#approvedCount").textContent = approvedReports.length;
@@ -355,7 +377,7 @@ async function loadModelMetrics() {
 }
 
 async function loadReviewSummary() {
-  const params = new URLSearchParams({ confidence: confidence.value });
+  const params = addRegionBounds(new URLSearchParams({ confidence: confidence.value }));
   const summary = await fetchJson(`/api/review/summary?${params}`);
   document.querySelector("#thresholdSummary").textContent =
     `Eşik ${Number(confidence.value).toFixed(2)} · ${summary.total} tespit · ${summary.approved} onaylı · ${summary.false_positive} hatalı · ${summary.pending} beklemede`;
@@ -373,6 +395,152 @@ async function loadReviewSummary() {
   document.querySelector("#falsePositiveSummary").innerHTML = reasons.length
     ? `<strong>Hata nedenleri:</strong> ${reasons.map(([code, count]) => `${escapeHtml(reasonLabels[code] ?? code)} ${count}`).join(" · ")}`
     : "Henüz hatalı tespit nedeni kaydedilmedi.";
+
+  const areaAnalysis = document.querySelector("#areaAnalysis");
+  areaAnalysis.hidden = !selectedRegionBounds;
+  if (selectedRegionBounds) {
+    document.querySelector("#areaAnalysisSummary").textContent =
+      `Güven eşiği ${Number(confidence.value).toFixed(2)} · ${summary.total} tespit · ${summary.approved} onaylı · ${summary.pending} inceleme bekliyor · ${summary.false_positive} hatalı`;
+    document.querySelector("#areaClassRows").innerHTML = Object.entries(summary.by_class)
+      .map(([className, counts]) => `
+        <tr>
+          <th scope="row">${escapeHtml(classLabels[className] ?? className)}</th>
+          <td>${counts.total}</td>
+          <td>${counts.approved}</td>
+          <td>${counts.pending}</td>
+          <td>${counts.false_positive}</td>
+        </tr>
+      `)
+      .join("");
+  }
+}
+
+function regionContains(point, bounds) {
+  return bounds.contains([point.latitude, point.longitude]);
+}
+
+function renderGeoPoints() {
+  for (const marker of geoMarkers) marker.remove();
+  geoMarkers = geoPoints
+    .filter((point) => !selectedRegionBounds || regionContains(point, selectedRegionBounds))
+    .map((point) => {
+      const position = [point.latitude, point.longitude];
+      const color = point.approved_problem_count
+        ? "#bd4d3e"
+        : point.pending_problem_count ? "#b67524" : "#278267";
+      const marker = window.L.circleMarker(position, {
+        radius: 6,
+        color,
+        fillColor: color,
+        fillOpacity: 0.8,
+      }).addTo(routeMap);
+      marker.bindPopup(
+        `${escapeHtml(point.city)} · ${escapeHtml(point.image.split("/").pop())}<br>` +
+        `${point.approved_problem_count} onaylı sorun · ${point.pending_problem_count} incelenecek bulgu`,
+      );
+      marker.on("click", () => { void openMapImage(point.image); });
+      return marker;
+    });
+}
+
+function updateRegionSummary() {
+  const summary = document.querySelector("#selectedAreaSummary");
+  if (!selectedRegionBounds) {
+    summary.textContent = "Henüz alan seçilmedi. Haritada bir dikdörtgen çizerek o bölgedeki kareleri filtreleyin.";
+    return;
+  }
+  const points = geoPoints.filter((point) => regionContains(point, selectedRegionBounds));
+  const approved = points.reduce((total, point) => total + point.approved_problem_count, 0);
+  const pending = points.reduce((total, point) => total + point.pending_problem_count, 0);
+  summary.textContent = points.length
+    ? `Seçilen alan: ${points.length} GPS kare · ${approved} onaylı sorun · ${pending} incelenmeyi bekleyen bulgu. Görseller, özetler ve raporlar bu alana göre filtrelendi.`
+    : "Seçilen alanda GPS konumlu görsel bulunamadı. Daha geniş bir alan seçin.";
+}
+
+function setRegionSelectionMode(enabled) {
+  regionSelectionActive = enabled;
+  const button = document.querySelector("#selectMapRegion");
+  button.setAttribute("aria-pressed", String(enabled));
+  button.textContent = enabled ? "Haritada sürükleyerek alanı çiz…" : "Haritadan alan seç";
+  if (routeMap) {
+    const container = routeMap.getContainer();
+    container.style.cursor = enabled ? "crosshair" : "";
+    container.style.touchAction = enabled ? "none" : "";
+    if (enabled) routeMap.dragging.disable();
+    else routeMap.dragging.enable();
+  }
+  if (enabled) {
+    document.querySelector("#mapStatus").textContent =
+      "Haritada sol tuşla sürükleyerek dikdörtgen bir bölge çizin.";
+  }
+}
+
+function beginRegionDraw(event) {
+  if (!regionSelectionActive || !event.isPrimary || event.button !== 0) return;
+  if (event.target.closest?.(".leaflet-control, .leaflet-interactive")) return;
+  event.preventDefault();
+  const container = routeMap.getContainer();
+  container.setPointerCapture(event.pointerId);
+  routeMap.dragging.disable();
+  draftRegionStart = routeMap.mouseEventToLatLng(event);
+  draftRegionRectangle?.remove();
+  draftRegionRectangle = window.L.rectangle([draftRegionStart, draftRegionStart], {
+    color: "#176b67",
+    weight: 2,
+    fillOpacity: 0.12,
+  }).addTo(routeMap);
+}
+
+function updateRegionDraw(event) {
+  if (!regionSelectionActive || !draftRegionRectangle) return;
+  const end = routeMap.mouseEventToLatLng(event);
+  draftRegionRectangle.setBounds(window.L.latLngBounds(draftRegionStart, end));
+}
+
+function cancelRegionDraw() {
+  if (!draftRegionRectangle) return;
+  draftRegionRectangle.remove();
+  draftRegionRectangle = null;
+  draftRegionStart = null;
+  setRegionSelectionMode(false);
+  document.querySelector("#mapStatus").textContent = "Alan seçimi iptal edildi.";
+}
+
+async function finishRegionDraw(event) {
+  if (!regionSelectionActive || !draftRegionRectangle) return;
+  updateRegionDraw(event);
+  const bounds = draftRegionRectangle.getBounds();
+  setRegionSelectionMode(false);
+
+  if (bounds.getNorth() - bounds.getSouth() < 0.00005
+      || bounds.getEast() - bounds.getWest() < 0.00005) {
+    draftRegionRectangle.remove();
+    draftRegionRectangle = null;
+    draftRegionStart = null;
+    document.querySelector("#mapStatus").textContent =
+      "Alan çok küçük kaldı. Haritada daha geniş bir dikdörtgen çizin.";
+    return;
+  }
+
+  selectedRegionRectangle?.remove();
+  selectedRegionBounds = bounds;
+  selectedRegionRectangle = draftRegionRectangle;
+  draftRegionRectangle = null;
+  draftRegionStart = null;
+  document.querySelector("#clearMapRegion").hidden = false;
+  renderGeoPoints();
+  updateRegionSummary();
+  const selectedPoints = geoPoints.filter((point) => regionContains(point, selectedRegionBounds));
+  document.querySelector("#mapStatus").textContent = selectedPoints.length
+    ? `${selectedPoints.length} GPS kare seçilen alanda gösteriliyor.`
+    : "Seçilen alanda GPS konumlu görsel bulunamadı.";
+  await refreshMapRegionData();
+}
+
+async function reloadGeoPoints() {
+  geoPoints = await fetchJson("/api/geo-images");
+  renderGeoPoints();
+  updateRegionSummary();
 }
 
 async function initializeGeoMap() {
@@ -386,31 +554,29 @@ async function initializeGeoMap() {
     return;
   }
   try {
-    const points = await fetchJson("/api/geo-images");
-    if (!points.length) {
-      mapStatus.textContent = "Görseller için kullanılabilir GPS noktası bulunamadı.";
-      return;
-    }
     routeMap = window.L.map("routeMap").setView([40.8, 31.2], 12);
     window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: "&copy; OpenStreetMap contributors",
     }).addTo(routeMap);
-    const bounds = [];
-    for (const point of points) {
-      const position = [point.latitude, point.longitude];
-      bounds.push(position);
-      const marker = window.L.circleMarker(position, {
-        radius: 5,
-        color: point.city === "Sakarya" ? "#7354a5" : "#176b67",
-        fillOpacity: 0.75,
-      }).addTo(routeMap);
-      marker.bindPopup(`${escapeHtml(point.city)} · ${escapeHtml(point.image.split("/").pop())}`);
-      marker.on("click", () => { void openMapImage(point.image); });
+    const container = routeMap.getContainer();
+    container.addEventListener("pointerdown", beginRegionDraw);
+    container.addEventListener("pointermove", updateRegionDraw);
+    container.addEventListener("pointerup", (event) => { void finishRegionDraw(event); });
+    container.addEventListener("pointercancel", cancelRegionDraw);
+    await reloadGeoPoints();
+    if (geoPoints.length) {
+      const cityFocusPoints = geoPoints.filter((point) => point.city === "Düzce");
+      const initialPoints = cityFocusPoints.length ? cityFocusPoints : geoPoints;
+      routeMap.fitBounds(
+        initialPoints.map((point) => [point.latitude, point.longitude]),
+        { padding: [18, 18], maxZoom: 15 },
+      );
+      mapStatus.textContent =
+        `${geoPoints.length} GPS kare yüklendi. Harita Düzce odaklı; alan seçin veya haritayı kaydırın.`;
+    } else {
+      mapStatus.textContent = "Görseller için kullanılabilir GPS noktası bulunamadı.";
     }
-    routeMap.fitBounds(bounds, { padding: [18, 18], maxZoom: 15 });
-    mapStatus.textContent =
-      `${points.length} görsel GPS noktasında gösteriliyor. Noktaya tıklayarak ilgili kareyi inceleyin.`;
   } catch (error) {
     mapStatus.textContent = `Harita noktaları yüklenemedi. ${error.message}`;
   }
@@ -582,6 +748,30 @@ document.querySelector("#showMyLocation").addEventListener("click", () => {
   );
 });
 
+document.querySelector("#selectMapRegion").addEventListener("click", () => {
+  if (!routeMap) {
+    document.querySelector("#mapStatus").textContent = "Harita henüz kullanıma hazır değil.";
+    return;
+  }
+  setRegionSelectionMode(!regionSelectionActive);
+});
+
+document.querySelector("#clearMapRegion").addEventListener("click", async () => {
+  setRegionSelectionMode(false);
+  draftRegionRectangle?.remove();
+  draftRegionRectangle = null;
+  draftRegionStart = null;
+  selectedRegionRectangle?.remove();
+  selectedRegionRectangle = null;
+  selectedRegionBounds = null;
+  document.querySelector("#clearMapRegion").hidden = true;
+  renderGeoPoints();
+  updateRegionSummary();
+  document.querySelector("#mapStatus").textContent =
+    `${geoPoints.length} GPS kare gösteriliyor. Noktaya tıklayarak kareyi açın veya alan seçin.`;
+  await refreshMapRegionData();
+});
+
 const reasonLabels = {
   wrong_class: "Yanlış sınıf",
   misaligned_box: "Kutu konumu hatalı",
@@ -601,6 +791,22 @@ async function refreshFilteredData() {
     ]);
   } catch (error) {
     showNotice(`Veriler yüklenemedi. ${error.message}`);
+  }
+}
+
+async function refreshMapRegionData() {
+  hideNotice();
+  selectedDetectionId = null;
+  imageIndex = 0;
+  try {
+    await Promise.all([
+      loadMeta(),
+      loadImages(),
+      loadApprovedReports(),
+      loadReviewSummary(),
+    ]);
+  } catch (error) {
+    showNotice(`Seçilen alanın verileri yüklenemedi. ${error.message}`);
   }
 }
 
@@ -667,6 +873,7 @@ async function saveReviewStatus(status) {
     if (!response.ok) throw new Error(`Sunucu isteği başarısız (${response.status}).`);
     hideNotice();
     await Promise.all([loadImages(), loadApprovedReports(), loadReviewSummary()]);
+    await reloadGeoPoints();
   } catch (error) {
     showNotice(`İnceleme durumu kaydedilemedi. ${error.message}`);
     updateReviewControls(images[imageIndex]?.detections.find((item) => item.id === selectedDetectionId));
@@ -716,6 +923,7 @@ runInferenceButton.addEventListener("click", async () => {
     hideNotice();
     selectedDetectionId = null;
     await Promise.all([loadMeta(), loadImages(), loadApprovedReports(), loadReviewSummary()]);
+    await reloadGeoPoints();
     const updatedIndex = images.findIndex((item) => item.image === currentImage);
     if (updatedIndex >= 0) {
       imageIndex = updatedIndex;
@@ -738,6 +946,7 @@ resetInferenceButton.addEventListener("click", async () => {
     await fetchJson(`/api/infer/reset?${params}`, { method: "POST" });
     selectedDetectionId = null;
     await Promise.all([loadMeta(), loadImages(), loadApprovedReports(), loadReviewSummary()]);
+    await reloadGeoPoints();
     const restoredIndex = images.findIndex((item) => item.image === currentImage);
     if (restoredIndex >= 0) {
       imageIndex = restoredIndex;
@@ -752,7 +961,9 @@ resetInferenceButton.addEventListener("click", async () => {
 document.addEventListener("keydown", (event) => {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
   if (["INPUT", "SELECT", "TEXTAREA"].includes(event.target?.tagName)) return;
-  if (event.key === "ArrowLeft") {
+  if (event.key === "Escape" && regionSelectionActive) {
+    cancelRegionDraw();
+  } else if (event.key === "ArrowLeft") {
     event.preventDefault();
     document.querySelector("#previous").click();
   } else if (event.key === "ArrowRight") {

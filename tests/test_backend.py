@@ -292,6 +292,8 @@ def test_geo_image_endpoint_returns_only_dataset_image_points(monkeypatch, tmp_p
         },
     ]), encoding="utf-8")
     monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", metadata)
+    monkeypatch.setattr(backend_main, "load_records", lambda: [])
+    monkeypatch.setattr(backend_main, "load_statuses", lambda: {})
 
     points = backend_main.geo_images(user={"role": "viewer"})
 
@@ -301,4 +303,74 @@ def test_geo_image_endpoint_returns_only_dataset_image_points(monkeypatch, tmp_p
         "city": "Sakarya",
         "latitude": 40.7,
         "longitude": 30.4,
+        "problem_count": 0,
+        "approved_problem_count": 0,
+        "pending_problem_count": 0,
     }
+
+
+def test_map_bounds_filter_records_by_gps_and_reject_invalid_bounds(monkeypatch, tmp_path):
+    metadata = tmp_path / "metadata.json"
+    metadata.write_text(json.dumps([
+        {
+            "filepath": "data/ground_truth_150/images/inside.jpg",
+            "geometry": {"coordinates": [31.16, 40.84]},
+        },
+        {
+            "filepath": "data/ground_truth_150/images/outside.jpg",
+            "geometry": {"coordinates": [31.30, 40.90]},
+        },
+    ]), encoding="utf-8")
+    monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", metadata)
+    records = [
+        {"image": "data/ground_truth_150/images/inside.jpg"},
+        {"image": "data/ground_truth_150/images/outside.jpg"},
+        {"image": "data/ground_truth_150/images/no-gps.jpg"},
+    ]
+
+    filtered = backend_main.records_in_map_bounds(
+        records,
+        "31.15,40.83,31.17,40.85",
+    )
+
+    assert filtered == [records[0]]
+    with pytest.raises(HTTPException) as error:
+        backend_main.records_in_map_bounds(records, "31.2,40.9,31.1,40.8")
+    assert error.value.status_code == 422
+
+
+def test_geo_image_points_count_only_accessibility_problems_not_false_positives(monkeypatch, tmp_path):
+    metadata = tmp_path / "metadata.json"
+    image_path = "data/ground_truth_150/images/sample.jpg"
+    metadata.write_text(json.dumps([{
+        "filepath": image_path,
+        "geometry": {"coordinates": [31.16, 40.84]},
+    }]), encoding="utf-8")
+    detections = [
+        {"id": "approved", "class_id": 1},
+        {"id": "pending", "class_id": 2},
+        {"id": "rejected", "class_id": 3},
+        {"id": "ramp", "class_id": 0},
+    ]
+    monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", metadata)
+    monkeypatch.setattr(
+        backend_main,
+        "load_records",
+        lambda: [{"image": image_path, "detections": detections}],
+    )
+    monkeypatch.setattr(
+        backend_main,
+        "load_statuses",
+        lambda: {
+            "approved": {"status": "approved"},
+            "pending": {"status": "pending"},
+            "rejected": {"status": "false_positive"},
+            "ramp": {"status": "approved"},
+        },
+    )
+
+    point = backend_main.geo_images(user={"role": "viewer"})[0]
+
+    assert point["problem_count"] == 2
+    assert point["approved_problem_count"] == 1
+    assert point["pending_problem_count"] == 1

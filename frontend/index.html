@@ -34,13 +34,44 @@
       <span class="live-dot" aria-hidden="true"></span>
       <span>İnceleme çalışma alanı</span>
       <code id="modelName">Model yükleniyor</code>
-      <a class="map-jump" href="#routePrototype">Konum prototipi</a>
+      <a class="map-jump" href="#routePrototype">Harita</a>
       <span id="currentUser"></span>
       <button id="logoutButton" class="button-secondary" type="button">Çıkış</button>
     </div>
   </header>
 
   <main id="appMain" class="page-shell" hidden>
+    <section id="routePrototype" class="route-prototype panel">
+      <div class="panel-heading">
+        <div><span class="section-kicker">BELEDİYE SENARYOSU</span><h2>Bölge seçimi ve bulgu haritası</h2></div>
+        <div class="map-actions">
+          <button id="selectMapRegion" class="primary-button" type="button" aria-pressed="false">Haritadan alan seç</button>
+          <button id="clearMapRegion" class="button-secondary" type="button" hidden>Alan seçimini temizle</button>
+          <button id="showMyLocation" class="button-secondary" type="button">Konumumu göster</button>
+        </div>
+      </div>
+      <p id="mapStatus" class="report-description">Görsel konumları yükleniyor…</p>
+      <p id="selectedAreaSummary" class="area-summary" role="status">Henüz alan seçilmedi. Haritada bir dikdörtgen çizerek o bölgedeki kareleri filtreleyin.</p>
+      <p class="map-legend"><span><i class="legend-dot high"></i> Onaylı sorun</span><span><i class="legend-dot medium"></i> İncelenecek bulgu</span><span><i class="legend-dot info"></i> Açık sorun yok</span></p>
+      <div id="routeMap" role="application" aria-label="Düzce ve Sakarya görsel konumları haritası"></div>
+      <p class="route-safety-note">Haritada sürükleyerek alan seçin. Onaylı bulgular doğrulanmış kayıt; inceleme bekleyenler model önerisidir. Veri seti prototip amaçlıdır. Rota hesaplanmaz. Konumumu göster düğmesi yalnızca bu tarayıcıda çalışır.</p>
+      <section id="areaAnalysis" class="area-analysis" hidden aria-live="polite">
+        <div class="panel-heading">
+          <div><span class="section-kicker">SEÇİLEN ALAN</span><h3>Bulguların dağılımı</h3></div>
+        </div>
+        <p id="areaAnalysisSummary" class="report-description"></p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Bulgu sınıfı</th><th>Toplam</th><th>Onaylı</th><th>Bekleyen</th><th>Hatalı</th></tr>
+            </thead>
+            <tbody id="areaClassRows"></tbody>
+          </table>
+        </div>
+        <p class="report-description">Dağılım, seçilen güven eşiğine göredir. Bekleyen model bulguları saha doğrulaması yapılmadan kesin sorun sayılmaz.</p>
+      </section>
+    </section>
+
     <section class="summary-grid" aria-label="Veri grubu özeti">
       <article class="summary-card">
         <span class="summary-icon neutral" aria-hidden="true">▧</span>
@@ -215,16 +246,6 @@
         </section>
       </aside>
     </div>
-
-    <section id="routePrototype" class="route-prototype panel">
-      <div class="panel-heading">
-        <div><span class="section-kicker">KONUM DENEMESİ</span><h2>GPS görsel noktaları</h2></div>
-        <button id="showMyLocation" class="button-secondary" type="button">Konumumu göster</button>
-      </div>
-      <p id="mapStatus" class="report-description">Görsel konumları yükleniyor…</p>
-      <div id="routeMap" role="application" aria-label="Düzce ve Sakarya görsel konumları haritası"></div>
-      <p class="route-safety-note">Bu prototip yalnızca görsel çekim noktalarını ve izin verirseniz mevcut konumunuzu gösterir. Doğrulanmış yaya yol ağı ve kaldırım erişilebilirlik verisi olmadığı için rota hesaplamaz ve navigasyon talimatı vermez.</p>
-    </section>
 
     <section id="userAdmin" class="user-admin panel" hidden>
       <div class="panel-heading">
