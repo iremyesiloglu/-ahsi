@@ -10,7 +10,7 @@
 <body>
   <section id="loginScreen" class="auth-screen">
     <form id="loginForm" class="auth-card">
-      <span class="section-kicker">DÜZCE / SAKARYA</span>
+      <span class="section-kicker">DÜZCE</span>
       <h1>İnceleme paneline giriş</h1>
       <label for="loginUsername">Kullanıcı adı</label>
       <input id="loginUsername" name="username" autocomplete="username" required>
@@ -19,6 +19,7 @@
       <button class="primary-button" type="submit">Giriş yap</button>
       <p id="loginError" class="auth-message" role="status"></p>
       <small>İlk yönetici hesabı için README’deki yerel kullanıcı oluşturma komutunu kullanın.</small>
+      <a href="/citizen-report.html">Vatandaş olarak sorun bildir</a>
     </form>
   </section>
 
@@ -26,7 +27,7 @@
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">E</span>
       <div>
-        <p class="eyebrow">DÜZCE / SAKARYA</p>
+        <p class="eyebrow">DÜZCE</p>
         <h1>Erişilebilirlik İnceleme</h1>
       </div>
     </div>
@@ -35,6 +36,7 @@
       <span>İnceleme çalışma alanı</span>
       <code id="modelName">Model yükleniyor</code>
       <a class="map-jump" href="#routePrototype">Harita</a>
+      <a class="map-jump" href="#municipalReports">Bildirim ve iş emirleri</a>
       <span id="currentUser"></span>
       <button id="logoutButton" class="button-secondary" type="button">Çıkış</button>
     </div>
@@ -52,9 +54,10 @@
       </div>
       <p id="mapStatus" class="report-description">Görsel konumları yükleniyor…</p>
       <p id="selectedAreaSummary" class="area-summary" role="status">Henüz alan seçilmedi. Haritada bir dikdörtgen çizerek o bölgedeki kareleri filtreleyin.</p>
-      <p class="map-legend"><span><i class="legend-dot high"></i> Onaylı sorun</span><span><i class="legend-dot medium"></i> İncelenecek bulgu</span><span><i class="legend-dot info"></i> Açık sorun yok</span></p>
-      <div id="routeMap" role="application" aria-label="Düzce ve Sakarya görsel konumları haritası"></div>
-      <p class="route-safety-note">Haritada sürükleyerek alan seçin. Onaylı bulgular doğrulanmış kayıt; inceleme bekleyenler model önerisidir. Veri seti prototip amaçlıdır. Rota hesaplanmaz. Konumumu göster düğmesi yalnızca bu tarayıcıda çalışır.</p>
+      <p class="map-legend"><span><i class="legend-dot high"></i> Onaylı sorun</span><span><i class="legend-dot medium"></i> İncelenecek bulgu</span><span><i class="legend-dot info"></i> Bulgu yok</span><span><i class="legend-dot unknown"></i> Henüz analiz edilmedi</span><span><i class="legend-dot citizen"></i> Vatandaş bildirimi</span></p>
+      <div id="routeMap" role="application" aria-label="Düzce ili görsel konumları haritası"></div>
+      <p class="map-attribution"><a href="https://www.mapillary.com/">Görsel katkısı © Mapillary</a>; harita © OpenStreetMap contributors.</p>
+      <p class="route-safety-note">Haritada sürükleyerek alan seçin. Genişletilmiş kareler Mapillary'den gelir; model çalıştırılmamış kareler gri gösterilir. Onaylı bulgular doğrulanmış kayıt, bekleyenler model önerisidir. Rota henüz hesaplanmaz; konum düğmesi yalnızca bu tarayıcıda çalışır.</p>
       <section id="areaAnalysis" class="area-analysis" hidden aria-live="polite">
         <div class="panel-heading">
           <div><span class="section-kicker">SEÇİLEN ALAN</span><h3>Bulguların dağılımı</h3></div>
@@ -76,7 +79,7 @@
       <article class="summary-card">
         <span class="summary-icon neutral" aria-hidden="true">▧</span>
         <div><span class="summary-label">Sokak karesi</span><strong id="totalImages">0</strong></div>
-        <small id="cityCounts">Düzce 0 · Sakarya 0</small>
+        <small id="cityCounts">Yalnızca Düzce ili</small>
       </article>
       <article class="summary-card">
         <span class="summary-icon neutral" aria-hidden="true">◎</span>
@@ -208,6 +211,7 @@
               <option value="background_shadow">Arka plan / gölge</option>
               <option value="other">Diğer</option>
             </select>
+            <p id="reviewControlHint" class="report-description" role="status">İşlem yapmak için sağdaki tespit listesinden bir bulgu seçin.</p>
             <div class="review-actions">
               <button class="status-button approve" data-status="approved" type="button" disabled>Onayla <kbd>A</kbd></button>
               <button class="status-button danger" data-status="false_positive" type="button" disabled>Hatalı tespit <kbd>F</kbd></button>
@@ -246,6 +250,24 @@
         </section>
       </aside>
     </div>
+
+    <section id="municipalReports" class="workflow-panel panel">
+      <div class="panel-heading">
+        <div><span class="section-kicker">SAHA GERİ BİLDİRİMİ</span><h2>Vatandaş bildirimleri ve iş emirleri</h2></div>
+        <a href="/citizen-report.html" target="_blank" rel="noopener">Vatandaş bildirim formunu aç</a>
+      </div>
+      <p class="report-description">Bu iş akışı Düzce ili içindir. Bildirim ve fotoğrafları yalnızca giriş yapmış belediye kullanıcıları görür. İş emri oluşturma adımları: <strong>Yeni bildirimi incelemeye al → sorumlu birimi seç → iş emri oluştur → durumu ve saha notunu güncelle.</strong> Oluşturma ve güncelleme için yönetici veya incelemeci rolü gerekir.</p>
+      <div class="workflow-grid">
+        <section>
+          <h3>Vatandaş bildirimleri</h3>
+          <div id="citizenReportList" class="workflow-list" aria-live="polite"></div>
+        </section>
+        <section>
+          <h3>İş emirleri</h3>
+          <div id="workOrderList" class="workflow-list" aria-live="polite"></div>
+        </section>
+      </div>
+    </section>
 
     <section id="userAdmin" class="user-admin panel" hidden>
       <div class="panel-heading">

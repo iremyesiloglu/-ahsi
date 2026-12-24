@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Erişilebilirlik sorunu bildir</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="citizen-page">
+  <main class="citizen-shell">
+    <a href="/">Belediye inceleme paneline dön</a>
+    <form id="citizenReportForm" class="citizen-form panel">
+      <span class="section-kicker">DÜZCE</span>
+      <h1>Erişilebilirlik sorunu bildir</h1>
+      <p class="report-description">Düzce ilindeki sorunun konumunu seçin, kısaca açıklayın ve fotoğraf ekleyin. Bildirim belediye inceleme ekibine gönderilir. Hesap veya iletişim bilgisi istenmez.</p>
+
+      <label for="reportCategory">Sorun türü</label>
+      <select id="reportCategory" name="category" required>
+        <option value="missing_ramp">Rampa eksikliği</option>
+        <option value="obstacle">Kaldırımda geçiş engeli</option>
+        <option value="surface_problem">Bozuk kaldırım yüzeyi</option>
+        <option value="inaccessible_facility">Erişilemeyen tesis veya durak</option>
+        <option value="other">Diğer erişilebilirlik sorunu</option>
+      </select>
+
+      <div class="citizen-location-heading">
+        <label>Konum <span aria-hidden="true">*</span></label>
+        <button id="useReportLocation" class="button-secondary" type="button">Konumumu kullan</button>
+      </div>
+      <p id="reportLocationStatus" class="report-description" role="status">Haritada sorunun olduğu noktaya tıklayın veya konum izni verin.</p>
+      <div id="reportMap" role="application" aria-label="Düzce ilinde sorun konumunu seçmek için harita"></div>
+      <input id="reportLatitude" name="latitude" type="hidden" required>
+      <input id="reportLongitude" name="longitude" type="hidden" required>
+
+      <label for="reportDescription">Açıklama</label>
+      <textarea id="reportDescription" name="description" rows="4" minlength="10" maxlength="2000" placeholder="Sorunun yerini ve geçişe nasıl engel olduğunu açıklayın." required></textarea>
+
+      <label for="reportPhoto">Fotoğraf (JPEG, PNG veya WebP; en fazla 5 MB)</label>
+      <input id="reportPhoto" name="photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required>
+
+      <button id="submitCitizenReport" class="primary-button" type="submit">Bildirimi gönder</button>
+      <p id="citizenReportMessage" class="auth-message" role="status" aria-live="polite"></p>
+      <p class="report-description">Fotoğraflar ve konumlar belediye inceleme ekibine iletilir. Bildirim göndererek fotoğrafın incelenmek üzere paylaşılmasını kabul etmiş olursunuz.</p>
+    </form>
+  </main>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/citizen-report.js"></script>
+</body>
+</html>
