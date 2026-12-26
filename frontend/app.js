@@ -315,13 +315,18 @@ function updateFindingWorkOrderControls(detection) {
   const form = document.querySelector("#findingWorkOrderForm");
   const result = document.querySelector("#findingWorkOrderResult");
   const canManage = ["admin", "reviewer"].includes(currentUser?.role);
-  if (!detection || detection.class_id === 0) {
+  if (!detection) {
     container.hidden = true;
     form.hidden = true;
     hint.textContent = "";
     return;
   }
   container.hidden = false;
+  if (detection.class_id === 0) {
+    hint.textContent = "Erişilebilir rampa bilgi sınıfıdır; bu bulgu için iş emri oluşturulmaz.";
+    form.hidden = true;
+    return;
+  }
   const existingOrder = workOrders.find((order) => order.detection_id === detection.id);
   if (existingOrder) {
     hint.textContent =
