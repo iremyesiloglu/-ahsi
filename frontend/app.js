@@ -329,9 +329,10 @@ function updateFindingWorkOrderControls(detection) {
   }
   const existingOrder = workOrders.find((order) => order.detection_id === detection.id);
   if (existingOrder) {
-    hint.textContent =
-      `Bu bulgu için iş emri oluşturuldu: ${existingOrder.title} · ${existingOrder.department} · ` +
-      `${workOrderStatusLabels[existingOrder.status] ?? existingOrder.status}.`;
+    hint.innerHTML =
+      `Bu bulgu için iş emri oluşturuldu: ${escapeHtml(existingOrder.title)} · ${escapeHtml(existingOrder.department)} · ` +
+      `${escapeHtml(workOrderStatusLabels[existingOrder.status] ?? existingOrder.status)}. ` +
+      workOrderInlineLink(existingOrder);
     form.hidden = true;
     return;
   }
@@ -756,6 +757,18 @@ async function openMapImage(imagePath) {
   }
 }
 
+function workOrderInlineLink(order) {
+  return `<button class="inline-link-button" type="button" data-focus-work-order="${escapeHtml(order.id)}">Listede gör</button>`;
+}
+
+function focusWorkOrder(orderId) {
+  const card = document.getElementById(`work-order-${orderId}`);
+  if (!card) return;
+  card.scrollIntoView({ behavior: "auto", block: "center" });
+  card.classList.add("workflow-card-highlight");
+  window.setTimeout(() => card.classList.remove("workflow-card-highlight"), 1800);
+}
+
 async function openCitizenReport(reportId) {
   let card = document.getElementById(`citizen-report-${reportId}`);
   if (!card) {
@@ -843,7 +856,11 @@ function renderCitizenReports() {
           ${actions}
         </article>`;
     }).join("")
-    : '<p class="report-description">Henüz vatandaş bildirimi bulunmuyor.</p>';
+    : `
+      <div class="empty-workflow">
+        <p class="report-description">Henüz vatandaş bildirimi bulunmuyor. Vatandaşlar sorunu fotoğraf ve konumla iletebilir; gelen bildirim bu listede incelemeye düşer.</p>
+        <a class="button-secondary" href="/citizen-report.html" target="_blank" rel="noopener">Vatandaş bildirim formunu aç</a>
+      </div>`;
 }
 
 function renderWorkOrders() {
@@ -865,7 +882,7 @@ function renderWorkOrders() {
         ? `<button class="button-secondary" type="button" data-open-order-image="${escapeHtml(order.image)}">Kareyi incele</button>`
         : "";
       return `
-      <article class="workflow-card">
+      <article class="workflow-card" id="work-order-${escapeHtml(order.id)}">
         <div class="workflow-card-heading">
           <strong>${escapeHtml(order.title)}</strong>
           <span class="workflow-status">${escapeHtml(workOrderStatusLabels[order.status] ?? order.status)}</span>
@@ -891,7 +908,11 @@ function renderWorkOrders() {
       </article>
     `;
     }).join("")
-    : '<p class="report-description">Henüz iş emri oluşturulmadı.</p>';
+    : `
+      <div class="empty-workflow">
+        <p class="report-description">Henüz iş emri oluşturulmadı. Haritadan alan seçip analiz ettikten sonra ilk sorun bulgusunun iş emrini doğrudan oluşturabilir veya onaylı bulgular kuyruğundan iş emri açabilirsiniz.</p>
+        <button class="button-secondary" type="button" data-go-to-finding-review>Haritadan alan seç ve analiz et</button>
+      </div>`;
 }
 
 function renderPendingWorkOrders() {
@@ -1014,6 +1035,15 @@ document.querySelector("#citizenReportList").addEventListener("submit", async (e
 });
 
 document.querySelector("#workOrderList").addEventListener("click", (event) => {
+  const reviewButton = event.target.closest("[data-go-to-finding-review]");
+  if (reviewButton) {
+    const target = document.querySelector("#selectMapRegion");
+    target?.scrollIntoView({ behavior: "auto", block: "center" });
+    target?.classList.add("attention-pulse");
+    target?.focus({ preventScroll: true });
+    window.setTimeout(() => target?.classList.remove("attention-pulse"), 1800);
+    return;
+  }
   const button = event.target.closest("[data-open-order-image]");
   if (!button) return;
   void openMapImage(button.dataset.openOrderImage);
@@ -1040,6 +1070,12 @@ document.querySelector("#workOrderList").addEventListener("submit", async (event
   }
 });
 
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-focus-work-order]");
+  if (!button) return;
+  focusWorkOrder(button.dataset.focusWorkOrder);
+});
+
 document.querySelector("#pendingWorkOrderList").addEventListener("click", (event) => {
   const button = event.target.closest("[data-open-pending-image]");
   if (!button) return;
@@ -1063,7 +1099,7 @@ document.querySelector("#pendingWorkOrderList").addEventListener("submit", async
       }),
     });
     await Promise.all([loadWorkflowData(), reloadGeoPoints()]);
-    result.textContent = `İş emri oluşturuldu: ${order.title} · ${order.department}.`;
+    result.innerHTML = `İş emri oluşturuldu: ${escapeHtml(order.title)} · ${escapeHtml(order.department)}. ${workOrderInlineLink(order)}`;
   } catch (error) {
     result.textContent = `İş emri oluşturulamadı: ${error.message}`;
   } finally {
@@ -1108,7 +1144,7 @@ document.querySelector("#findingWorkOrderForm").addEventListener("submit", async
       loadWorkflowData(),
     ]);
     await reloadGeoPoints();
-    result.textContent = `İş emri oluşturuldu: ${order.title} · ${order.department}.`;
+    result.innerHTML = `İş emri oluşturuldu: ${escapeHtml(order.title)} · ${escapeHtml(order.department)}. ${workOrderInlineLink(order)}`;
   } catch (error) {
     result.textContent = `İş emri oluşturulamadı: ${error.message}`;
   } finally {
