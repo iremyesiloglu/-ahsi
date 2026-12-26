@@ -128,8 +128,10 @@ dosyasındadır ve güven eşiği değiştirilince yeniden hesaplanmaz.
    seçilir ve uygulama o alan için henüz kayıtlı veri olmadığını söyler.
 3. Alan seçildikten sonra **Seçili bölgeyi analiz et** düğmesine basılır. Düğme,
    alandaki analiz edilmemiş kare sayısını gösterir ve yalnızca admin/reviewer
-   rolüne açıktır. Analiz paketler hâlinde ilerler; bittiğinde ilk bulgulu kare
-   açılır, harita noktaları, özetler ve raporlar güncellenir.
+   rolüne açıktır. Analiz paketler hâlinde ilerler; bittiğinde ilk sorun bulgusu
+   açılıp otomatik seçilir, harita noktaları, özetler ve raporlar güncellenir.
+   Sağ panelde **Onayla** düğmesine basıldığında aynı yerde **İş emri** bölümü
+   açılır; sorumlu birim seçilip iş emri hemen oluşturulabilir.
 4. Bir harita noktasına tıklayarak veya önceki/sonraki düğmeleriyle sokak karesini
    ve model tespitlerini inceler. Yetkili incelemeci bulguyu onaylayabilir, hatalı
    olarak işaretleyebilir veya bekletebilir. Hatalı tespitler sorun sayımına ve

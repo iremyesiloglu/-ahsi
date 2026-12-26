@@ -1349,7 +1349,11 @@ async function saveReviewStatus(status) {
     saved = true;
     await Promise.all([loadImages(), loadApprovedReports(), loadReviewSummary(), loadWorkflowData()]);
     await reloadGeoPoints();
-    reviewActionResult.textContent = `${statusLabels[status]} olarak kaydedildi.`;
+    const reviewed = images[imageIndex]?.detections.find((item) => item.id === detectionId);
+    reviewActionResult.textContent =
+      status === "approved" && reviewed && reviewed.class_id !== 0
+        ? "Onaylandı olarak kaydedildi. İş emri bölümünden sorumlu birimi seçip iş emri oluşturabilirsiniz."
+        : `${statusLabels[status]} olarak kaydedildi.`;
   } catch (error) {
     reviewActionResult.textContent = saved
       ? `${statusLabels[status]} kaydedildi; ancak ekran yenilenemedi. ${error.message}`
@@ -1443,17 +1447,30 @@ async function analyzeSelectedRegion() {
       loadReviewSummary(),
       loadWorkflowData(),
     ]);
+    const firstActionableIndex = images.findIndex((item) =>
+      item.detections.some((detection) => detection.class_id !== 0)
+    );
     const firstWithDetections = images.findIndex((item) => item.detections.length > 0);
-    if (firstWithDetections >= 0) {
-      imageIndex = firstWithDetections;
+    const targetIndex = firstActionableIndex >= 0 ? firstActionableIndex : firstWithDetections;
+    let targetFinding = null;
+    if (targetIndex >= 0) {
+      imageIndex = targetIndex;
+      targetFinding =
+        images[targetIndex].detections.find((detection) => detection.class_id !== 0)
+        ?? images[targetIndex].detections[0]
+        ?? null;
+      selectedDetectionId = targetFinding?.id ?? null;
       await renderImage();
     }
     if (!analyzedTotal) {
       showNotice("Seçilen bölgede analiz edilecek yeni kare kalmadı.");
     } else if (detectionsTotal) {
+      const nextStep =
+        targetFinding && targetFinding.class_id !== 0
+          ? "İlk sorun bulgusu açıldı ve seçildi. Sağ panelde Onayla düğmesine basın; onaydan sonra açılan İş emri bölümünden sorumlu birimi seçip iş emri oluşturun."
+          : "Bulguları inceleyip onaylayın; onaylanan sorun bulguları için iş emri oluşturabilirsiniz.";
       showNotice(
-        `${analyzedTotal} kare analiz edildi, ${detectionsTotal} model bulgusu üretildi. ` +
-        "Bulguları inceleyip onaylayın; onaylanan bulgular için iş emri oluşturabilirsiniz.",
+        `${analyzedTotal} kare analiz edildi, ${detectionsTotal} model bulgusu üretildi. ${nextStep}`,
       );
     } else {
       showNotice(
@@ -1461,7 +1478,7 @@ async function analyzeSelectedRegion() {
         "Bu, bu bölgede sorun olmadığı anlamına gelmez; eşiği düşürüp yeniden deneyebilir veya saha kontrolü isteyebilirsiniz.",
       );
     }
-    document.querySelector(".canvas-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.querySelector(".canvas-panel")?.scrollIntoView({ behavior: "auto", block: "start" });
   } catch (error) {
     showNotice(`Bölge analizi tamamlanamadı. ${error.message}`);
     await reloadGeoPoints().catch(() => {});

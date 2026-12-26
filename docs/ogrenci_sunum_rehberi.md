@@ -83,9 +83,10 @@ iyileştirmez; eğitim için ayrıca insan tarafından etiketlenmeleri gerekir.
    kareleri işler, sonuçları `results/inference_results.json` dosyasına ekler ve
    kalan kare sayısını döndürür. Arayüz kalan kare kalmayıncaya kadar paketleri
    sırayla ister ve ilerlemeyi üst bildirim alanında gösterir.
-5. Analiz bitince bulgulu ilk kare açılır. Kullanıcı bulguları inceleyip onaylar;
-   onaylanan sorun bulguları ana sayfadaki **İş emri bekleyen onaylı bulgular**
-   listesinde toplanır. Kullanıcı buradan kareyi açabilir veya sorumlu birimi
+5. Analiz bitince ilk sorun bulgusu açılıp otomatik seçilir. Kullanıcı bulguları
+   inceleyip onaylar; onaylanan sorun bulguları sağ paneldeki **İş emri**
+   bölümünde ve ana sayfadaki **İş emri bekleyen onaylı bulgular** listesinde
+   toplanır. Kullanıcı buradan kareyi açabilir veya sorumlu birimi
    seçip aynı sayfada iş emri oluşturabilir. Analizi çalıştırmak bulguyu otomatik
    onaylamaz.
 
