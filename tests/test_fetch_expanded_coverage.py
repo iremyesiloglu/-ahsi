@@ -116,6 +116,51 @@ def test_osm_access_points_include_public_routes_and_skip_outside_results():
     assert all(point_in_geometry(item["longitude"], item["latitude"], geometry) for item in locations)
 
 
+def test_osm_access_points_include_disability_related_priorities():
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"elements": [
+                {"lat": 40.04, "lon": 30.04, "tags": {"amenity": "social_facility", "social_facility": "group_home"}},
+                {"lat": 40.05, "lon": 30.05, "tags": {"amenity": "toilets", "wheelchair": "yes"}},
+                {"lat": 40.06, "lon": 30.06, "tags": {"amenity": "parking", "capacity:disabled": "2"}},
+                {"lat": 40.07, "lon": 30.07, "tags": {"office": "association", "name": "Düzce Engelliler Derneği"}},
+                {"lat": 40.08, "lon": 30.08, "tags": {"amenity": "university"}},
+                {"lat": 40.09, "lon": 30.09, "tags": {"amenity": "toilets"}},
+                {"lat": 40.10, "lon": 30.10, "tags": {"amenity": "parking"}},
+                {"lat": 40.11, "lon": 30.11, "tags": {"amenity": "school", "name": "Atatürk Ortaokulu"}},
+            ]}
+
+    class Session:
+        def post(self, url, data, timeout):
+            assert "social_facility" in data["data"]
+            assert "capacity:disabled" in data["data"]
+            return Response()
+
+    geometry = {
+        "type": "Polygon",
+        "coordinates": [[
+            [30.0, 40.0],
+            [31.0, 40.0],
+            [31.0, 41.0],
+            [30.0, 41.0],
+            [30.0, 40.0],
+        ]],
+    }
+
+    locations = fetch_osm_access_points(Session(), geometry)
+
+    assert sorted(location["category"] for location in locations) == [
+        "accessible_facilities",
+        "accessible_facilities",
+        "public_services",
+        "social",
+        "social",
+    ]
+
+
 def test_report_hotspots_require_three_reports_and_use_grid_centers(tmp_path):
     database = tmp_path / "reports.sqlite3"
     with sqlite3.connect(database) as connection:

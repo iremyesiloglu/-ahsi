@@ -1,4 +1,4 @@
-"""Collect Mapillary imagery near public-access priorities in Düzce."""
+"""Collect Mapillary imagery near public-access and disability-access priorities in Düzce."""
 
 import argparse
 import json
@@ -25,13 +25,33 @@ NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 MAPILLARY_IMAGES_URL = "https://graph.mapillary.com/images"
 TILE_SIZE_DEGREES = 0.08
-MAX_IMAGES_PER_TILE = 5
+MAX_IMAGES_PER_TILE = 12
 POI_SEARCH_RADIUS_METERS = 150
-MAX_PRIORITY_POIS_PER_DISTRICT = 100
+MAX_PRIORITY_POIS_PER_DISTRICT = 400
 HOTSPOT_CELL_DEGREES = 0.005
 MIN_REPORTS_PER_HOTSPOT = 3
 AUTH_DB_PATH = PROJECT_ROOT / "results" / "accessibility_users.sqlite3"
-PRIORITY_CATEGORIES = {"transit", "health", "public_services", "parks", "report_hotspots"}
+PRIORITY_CATEGORIES = {
+    "transit",
+    "health",
+    "social",
+    "parks",
+    "public_services",
+    "accessible_facilities",
+    "report_hotspots",
+}
+DISABILITY_NAME_KEYWORDS = (
+    "engelli",
+    "engelsiz",
+    "rehabilitasyon",
+    "özel eğitim",
+    "otizm",
+    "down sendrom",
+    "işitme engel",
+    "görme engel",
+    "bedensel engel",
+    "zihinsel engel",
+)
 
 DISTRICTS = (
     ("Düzce", "Düzce Merkez"),
@@ -118,6 +138,26 @@ def point_in_geometry(longitude, latitude, geometry):
     return False
 
 
+def has_disability_name(tags):
+    name = str(tags.get("name", "")).casefold().replace("\u0307", "")
+    return any(keyword in name for keyword in DISABILITY_NAME_KEYWORDS)
+
+
+def has_disabled_parking(tags):
+    if (
+        tags.get("wheelchair") in {"yes", "designated"}
+        or tags.get("parking:disabled") == "yes"
+    ):
+        return True
+    capacity = str(tags.get("capacity:disabled", "")).strip().lower()
+    if capacity in {"yes", "true"}:
+        return True
+    try:
+        return int(capacity) > 0
+    except ValueError:
+        return False
+
+
 def classify_osm_location(tags):
     if (
         tags.get("highway") == "bus_stop"
@@ -131,11 +171,35 @@ def classify_osm_location(tags):
         or tags.get("healthcare") in {"hospital", "clinic", "doctor", "rehabilitation"}
     ):
         return "health"
+    if (
+        tags.get("amenity") == "social_facility"
+        or tags.get("social_facility")
+        or (
+            tags.get("office") == "association"
+            or tags.get("amenity") == "school"
+        ) and has_disability_name(tags)
+    ):
+        return "social"
+    if (
+        tags.get("amenity") == "toilets"
+        and tags.get("wheelchair") in {"yes", "designated"}
+    ) or (
+        tags.get("amenity") == "parking"
+        and has_disabled_parking(tags)
+    ):
+        return "accessible_facilities"
     if tags.get("leisure") == "park":
         return "parks"
     if (
         tags.get("office") == "government"
-        or tags.get("amenity") in {"townhall", "community_centre", "library", "post_office"}
+        or tags.get("amenity") in {
+            "townhall",
+            "community_centre",
+            "library",
+            "post_office",
+            "university",
+            "college",
+        }
     ):
         return "public_services"
     return None
@@ -150,9 +214,15 @@ def fetch_osm_access_points(session, geometry):
       nwr["highway"="bus_stop"]({bbox});
       nwr["public_transport"~"platform|station|stop_position"]({bbox});
       nwr["railway"~"station|halt"]({bbox});
-      nwr["amenity"~"bus_station|hospital|clinic|doctors|dentist|pharmacy|townhall|community_centre|library|post_office"]({bbox});
+      nwr["amenity"~"bus_station|hospital|clinic|doctors|dentist|pharmacy|townhall|community_centre|library|post_office|social_facility|university|college"]({bbox});
       nwr["healthcare"~"hospital|clinic|doctor|rehabilitation"]({bbox});
+      nwr["social_facility"]({bbox});
       nwr["office"="government"]({bbox});
+      nwr["amenity"="toilets"]["wheelchair"~"yes|designated"]({bbox});
+      nwr["amenity"="parking"]["wheelchair"~"yes|designated"]({bbox});
+      nwr["amenity"="parking"]["capacity:disabled"]({bbox});
+      nwr["office"="association"]["name"~"engelli|engelsiz|rehabilitasyon|özel eğitim|otizm|işitme|görme",i]({bbox});
+      nwr["amenity"="school"]["name"~"engelli|engelsiz|rehabilitasyon|özel eğitim|otizm|işitme|görme",i]({bbox});
       nwr["leisure"="park"]({bbox});
     );
     out center;
@@ -260,7 +330,14 @@ def write_json_atomic(path, value):
         json.dumps(value, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    temporary_path.replace(path)
+    for attempt in range(5):
+        try:
+            temporary_path.replace(path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.2 * (attempt + 1))
 
 
 def fetch_district_boundary(session, city, district):

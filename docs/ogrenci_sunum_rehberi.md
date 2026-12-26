@@ -47,7 +47,8 @@ kapsamında kaldırılmıştır. Tüm iş akışları bu panelden yürütülür.
 - `tests/`: kodun beklenen davranışı koruduğunu kontrol eden otomatik testler.
 
 Ek sokak görselleri `scripts/fetch_expanded_coverage.py` ile alınabilir. Betik
-durak, sağlık/kamu hizmeti, park ve anonimleştirilmiş bildirim yoğunluğu
+durak, sağlık/rehabilitasyon, sosyal tesis/engelli derneği, erişilebilir
+tuvalet-otopark, kamu hizmeti, park ve anonimleştirilmiş bildirim yoğunluğu
 noktalarının 150 m yakınını önceliklendirir. Mapillary'nin yaya çekimi işareti
 (`on_foot=true`) Düzce'de neredeyse hiç bulunmadığı için yaya çekimi varsa öne
 alınır, yoksa araç çekimi de kabul edilir. Bildirimler yaklaşık 500 metrelik

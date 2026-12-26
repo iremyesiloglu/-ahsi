@@ -17,11 +17,14 @@ Düzce sokak görsellerinden kaldırımla ilgili dört sınıfı tespit eden YOL
   uygulama bu kayıtları yüklemez ve göstermez.
 - `data/external_finetune_yolo`: 290 açık kaynak görsel (247 eğitim, 43 doğrulama;
   Roboflow Universe, CC BY 4.0) ile ince ayar yapılmıştır.
-- `data/expanded_coverage`: öncelikli kamu erişim noktalarına 150 m yakınındaki
-  **254 Mapillary karesi**. Sağlık tesisi yakını 109, park yakını 56, kamu hizmeti
-  yakını 45, toplu taşıma durağı yakını 44 kare; Düzce Merkez 50, Akçakoca 44,
-  Cumayeri 50, Çilimli 10, Gümüşova 50, Kaynaşlı 50 (Gölyaka ve Yığılca'da Mapillary
-  kapsamı yok). Bu kareler henüz etiketlenmedi; panelde gri "analiz edilmedi" görünür.
+- `data/expanded_coverage`: engelli erişimi açısından öncelikli sağlık/rehabilitasyon,
+  sosyal tesis/engelli derneği, park, kamu hizmeti, toplu taşıma ve erişilebilir
+  tuvalet/otopark noktalarına 150 m yakınındaki **687 Mapillary karesi**. Sağlık
+  tesisi yakını 283, park yakını 130, kamu hizmeti yakını 123, toplu taşıma durağı
+  yakını 123, sosyal tesis/dernek yakını 28 kare; Düzce Merkez 200, Akçakoca 72,
+  Cumayeri 147, Çilimli 22, Gümüşova 123, Kaynaşlı 123 (Gölyaka ve Yığılca'da
+  Mapillary kapsamı yok). Bu kareler henüz etiketlenmedi; panelde gri "analiz
+  edilmedi" görünür.
 - Önceki rastgele yol örneklemesinden kalan 343 kayıt
   `data/expanded_coverage/legacy_random_metadata.json` arşivine taşındı; görsel
   dosyaları silinmedi, arayüzde gösterilmez.
@@ -46,14 +49,16 @@ Mapillary erişim belirtecini proje kökündeki `.env` dosyasına
 `MAPILLARY_ACCESS_TOKEN` adıyla ekleyin ve şu komutu çalıştırın:
 
 ```powershell
-venv\Scripts\python.exe scripts\fetch_expanded_coverage.py --per-district 20
+venv\Scripts\python.exe scripts\fetch_expanded_coverage.py --per-district 200
 ```
 
 Komut Nominatim'den Düzce'nin sekiz ilçe sınırını, OpenStreetMap'ten toplu taşıma
-duraklarını, sağlık tesislerini (hastane, klinik, doktor, dişçi, eczane), kamu
-hizmeti binalarını (belediye, toplum merkezi, kütüphane, postane, kamu ofisi) ve
-parkları alır; ayrıca en az üç uygun vatandaş bildiriminin bulunduğu yaklaşık 500
-metrelik hücreleri önceliklendirir. Bu hücreler yalnızca yerelde hesaplanır; tekil
+duraklarını, sağlık tesislerini (hastane, klinik, doktor, dişçi, eczane,
+rehabilitasyon), sosyal tesisleri ve engelli dernekleri/özel eğitim okullarını,
+erişilebilir tuvalet ve engelli otoparklarını, kamu hizmeti binalarını (belediye,
+toplum merkezi, kütüphane, postane, üniversite, kamu ofisi) ve parkları alır;
+ayrıca en az üç uygun vatandaş bildiriminin bulunduğu yaklaşık 500 metrelik
+hücreleri önceliklendirir. Bu hücreler yalnızca yerelde hesaplanır; tekil
 bildirim koordinatları dış servislere gönderilmez. Her öncelik noktasının 150 m
 yakınındaki küçük Mapillary alanlarından ilçe başına hedefe kadar örnekler.
 Mapillary'nin `on_foot` alanı Düzce'de neredeyse tamamen `false` olduğundan yaya
