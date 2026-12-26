@@ -135,17 +135,18 @@ dosyasındadır ve güven eşiği değiştirilince yeniden hesaplanmaz.
    alandaki analiz edilmemiş kare sayısını gösterir ve yalnızca admin/reviewer
    rolüne açıktır. Analiz paketler hâlinde ilerler; bittiğinde ilk sorun bulgusu
    açılıp otomatik seçilir, harita noktaları, özetler ve raporlar güncellenir.
-   Sağ panelde **Onayla** düğmesine basıldığında aynı yerde **İş emri** bölümü
-   açılır; sorumlu birim seçilip iş emri hemen oluşturulabilir.
+   Sağ paneldeki **İş emri** bölümünde sorumlu birim seçilip **İş emri oluştur**
+   düğmesine doğrudan basılabilir; iş emri oluşturulunca bulgu otomatik onaylanır.
 4. Bir harita noktasına tıklayarak veya önceki/sonraki düğmeleriyle sokak karesini
    ve model tespitlerini inceler. Yetkili incelemeci bulguyu onaylayabilir, hatalı
    olarak işaretleyebilir veya bekletebilir. Hatalı tespitler sorun sayımına ve
    onaylı rapora dahil edilmez; henüz onaylanmayan model bulguları ekranda inceleme
    bekliyor olarak belirtilir.
-5. Onaylanan bir sorun bulgusu (rampa dışındaki sınıflar) sağ paneldeki **İş emri**
-   bölümünde ve ana sayfadaki **İş emri bekleyen onaylı bulgular** listesinde
-   görünür. Sorumlu birim seçilip **İş emri oluştur** düğmesine basılır; böylece
-   sayfadan ayrılmadan iş emri açılır. İş emri, bulgunun karesi, sınıfı ve
+5. Seçili bir sorun bulgusu (rampa dışındaki sınıflar) için sağ paneldeki **İş emri**
+   bölümünde sorumlu birim seçilip **İş emri oluştur** düğmesine basılır; böylece
+   sayfadan ayrılmadan iş emri açılır ve bulgu onaylanır. Önce **Onayla** ile
+   onaylanan bulgular ana sayfadaki **İş emri bekleyen onaylı bulgular** listesinde
+   de görünür. İş emri, bulgunun karesi, sınıfı ve
    koordinatıyla birlikte iş emri listesine eklenir; aynı bulgu için ikinci iş
    emri oluşturulamaz. `curb_ramp` bilgi sınıfı olduğu için iş emri oluşturmaz.
 6. **Alan seçimini temizle** tüm veri kümesine geri döner.

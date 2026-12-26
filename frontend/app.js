@@ -300,7 +300,7 @@ function updateReviewControls(detection) {
   document.querySelector("#reviewControlHint").textContent = !canReview
     ? "Bu işlem için yönetici veya incelemeci yetkisi gerekir."
     : detection
-    ? "Bulgu seçildi. Onaylamak için Onayla; hatalıysa neden seçip Hatalı tespit düğmesine basın. Onaylanan bulgu için iş emri oluşturabilirsiniz."
+    ? "Bulgu seçildi. Sağdaki İş emri bölümünden sorumlu birimi seçip doğrudan iş emri oluşturabilirsiniz; iş emri oluşturulunca bulgu onaylanır. Hatalıysa neden seçip Hatalı tespit düğmesine basın."
     : !hasDetections && record?.analysis_status === "not_analyzed"
     ? "Bu karede henüz kayıtlı bulgu yok. Önce model çıkarımını çalıştırın; sonuç çıkmazsa sorunu vatandaş bildirimiyle kaydedebilirsiniz."
     : !hasDetections
@@ -340,12 +340,15 @@ function updateFindingWorkOrderControls(detection) {
     form.hidden = true;
     return;
   }
-  if ((detection.review_status ?? "pending") !== "approved") {
-    hint.textContent = "İş emri oluşturmak için önce bu bulguyu Onayla düğmesiyle onaylayın.";
+  if ((detection.review_status ?? "pending") === "false_positive") {
+    hint.textContent = "Bu bulgu hatalı tespit olarak işaretlendi. İş emri oluşturmak için önce Onayla düğmesine basın.";
     form.hidden = true;
     return;
   }
-  hint.textContent = "Onaylanan bulgu için sorumlu birimi seçip iş emri oluşturun.";
+  hint.textContent =
+    (detection.review_status ?? "pending") === "approved"
+      ? "Onaylanan bulgu için sorumlu birimi seçip iş emri oluşturun."
+      : "Sorumlu birimi seçip doğrudan iş emri oluşturabilirsiniz; iş emri oluşturulunca bulgu onaylanır.";
   form.hidden = false;
   result.textContent = "";
   const departmentSelect = document.querySelector("#findingDepartment");
@@ -1075,8 +1078,22 @@ document.querySelector("#findingWorkOrderForm").addEventListener("submit", async
   const submitButton = event.target.querySelector('button[type="submit"]');
   const result = document.querySelector("#findingWorkOrderResult");
   submitButton.disabled = true;
-  result.textContent = "İş emri oluşturuluyor…";
+  const needsApproval = (detection.review_status ?? "pending") !== "approved";
+  result.textContent = needsApproval
+    ? "Bulgu onaylanıyor ve iş emri oluşturuluyor…"
+    : "İş emri oluşturuluyor…";
   try {
+    if (needsApproval) {
+      await fetchJson(`/api/review/${encodeURIComponent(detection.id)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "approved",
+          field_note: document.querySelector("#fieldNote").value,
+          reason_code: "",
+        }),
+      });
+    }
     const order = await fetchJson(`/api/detections/${encodeURIComponent(detection.id)}/work-orders`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1084,8 +1101,13 @@ document.querySelector("#findingWorkOrderForm").addEventListener("submit", async
         department: document.querySelector("#findingDepartment").value,
       }),
     });
-    await Promise.all([loadWorkflowData(), reloadGeoPoints()]);
-    updateReviewControls(detection);
+    await Promise.all([
+      loadImages(),
+      loadApprovedReports(),
+      loadReviewSummary(),
+      loadWorkflowData(),
+    ]);
+    await reloadGeoPoints();
     result.textContent = `İş emri oluşturuldu: ${order.title} · ${order.department}.`;
   } catch (error) {
     result.textContent = `İş emri oluşturulamadı: ${error.message}`;
@@ -1467,7 +1489,7 @@ async function analyzeSelectedRegion() {
     } else if (detectionsTotal) {
       const nextStep =
         targetFinding && targetFinding.class_id !== 0
-          ? "İlk sorun bulgusu açıldı ve seçildi. Sağ panelde Onayla düğmesine basın; onaydan sonra açılan İş emri bölümünden sorumlu birimi seçip iş emri oluşturun."
+          ? "İlk sorun bulgusu açıldı ve seçildi. Sağ paneldeki İş emri bölümünden sorumlu birimi seçip doğrudan iş emri oluşturun; iş emri oluşturulunca bulgu onaylanır."
           : "Bulguları inceleyip onaylayın; onaylanan sorun bulguları için iş emri oluşturabilirsiniz.";
       showNotice(
         `${analyzedTotal} kare analiz edildi, ${detectionsTotal} model bulgusu üretildi. ${nextStep}`,

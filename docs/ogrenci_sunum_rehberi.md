@@ -84,12 +84,13 @@ iyileştirmez; eğitim için ayrıca insan tarafından etiketlenmeleri gerekir.
    kareleri işler, sonuçları `results/inference_results.json` dosyasına ekler ve
    kalan kare sayısını döndürür. Arayüz kalan kare kalmayıncaya kadar paketleri
    sırayla ister ve ilerlemeyi üst bildirim alanında gösterir.
-5. Analiz bitince ilk sorun bulgusu açılıp otomatik seçilir. Kullanıcı bulguları
-   inceleyip onaylar; onaylanan sorun bulguları sağ paneldeki **İş emri**
-   bölümünde ve ana sayfadaki **İş emri bekleyen onaylı bulgular** listesinde
-   toplanır. Kullanıcı buradan kareyi açabilir veya sorumlu birimi
-   seçip aynı sayfada iş emri oluşturabilir. Analizi çalıştırmak bulguyu otomatik
-   onaylamaz.
+5. Analiz bitince ilk sorun bulgusu açılıp otomatik seçilir. Sağ paneldeki
+   **İş emri** bölümünde sorumlu birim seçilip **İş emri oluştur** düğmesine
+   doğrudan basılabilir; iş emri oluşturulunca bulgu otomatik onaylanır. Önce
+   **Onayla** ile onaylanan sorun bulguları ana sayfadaki **İş emri bekleyen
+   onaylı bulgular** listesinde toplanır; kullanıcı buradan kareyi açabilir veya
+   sorumlu birimi seçip aynı sayfada iş emri oluşturabilir. Analizi çalıştırmak
+   bulguyu kendiliğinden onaylamaz; onay yalnızca kullanıcı işlemiyle olur.
 
 Güven eşiği, model önerilerinin ekranda hangi minimum güvenle gösterileceğini
 belirler. Varsayılan eşik 0.10'dur; düşürmek daha fazla aday gösterebilir ama
@@ -109,12 +110,13 @@ bulunursa belediye çalışanı önerilen birimi kontrol edip tek düğmeyle iş
 oluşturabilir; başlık bildirim türüne göre otomatik hazırlanır. İş emri durumu
 **Atandı → Çalışma sürüyor → Tamamlandı** şeklinde ilerler.
 
-Model bulguları da aynı akışa bağlanır: incelemeci bir sorun bulgusunu (rampa
-dışındaki `missing_ramp`, `obstacle` veya `surface_problem`) onayladıktan sonra
-bulgu ana sayfadaki **İş emri bekleyen onaylı bulgular** listesine ve sağ
-paneldeki **İş emri** bölümüne düşer. Sorumlu birim seçilip **İş emri oluştur**
-düğmesine basılır; iş emri aynı sayfadan açılır, kuyruktan çıkar ve iş emri
-listesine eklenir. Aynı bulgu için yalnızca bir iş emri açılabilir; iş emri
+Model bulguları da aynı akışa bağlanır: rampa dışındaki bir sorun bulgusu
+(`missing_ramp`, `obstacle` veya `surface_problem`) seçildiğinde sağ paneldeki
+**İş emri** bölümünden doğrudan iş emri oluşturulabilir; bu durumda bulgu
+otomatik onaylanır. Önce **Onayla** ile onaylanan bulgular ana sayfadaki
+**İş emri bekleyen onaylı bulgular** listesine de düşer. Sorumlu birim seçilip
+**İş emri oluştur** düğmesine basılır; iş emri aynı sayfadan açılır, kuyruktan
+çıkar ve iş emri listesine eklenir. Aynı bulgu için yalnızca bir iş emri açılabilir; iş emri
 listesinde bulgunun karesi **Kareyi incele** düğmesiyle açılır ve durum, birim,
 saha notu vatandaş bildirimi iş emirleriyle aynı karttan güncellenir. `curb_ramp`
 olumlu bilgi sınıfı olduğu için iş emri oluşturmaz. Haritada alan seçiliyse
