@@ -85,17 +85,20 @@ iyileştirmez; eğitim için ayrıca insan tarafından etiketlenmeleri gerekir.
    kalan kare sayısını döndürür. Arayüz kalan kare kalmayıncaya kadar paketleri
    sırayla ister ve ilerlemeyi üst bildirim alanında gösterir.
 5. Analiz bitince ilk sorun bulgusu açılıp otomatik seçilir. Haritanın altında
-   yüksek etki önce olacak şekilde sıralanan **Öncelikli bulgu kuyruğu** görünür;
-   **İncele** düğmesi kareyi sağ panelde açar. Hatalı tespit olarak işaretlenen
-   bulgular bu listeden çıkar. Seçili alanın sınıf dağılımı **Tarama özetini CSV
-   indir** düğmesiyle indirilebilir. Sağ paneldeki **İş emri** bölümünde sorumlu
-   birim, öncelik (Normal/Acil) ve hedef tarih seçilip **İş emri oluştur**
-   düğmesine doğrudan basılabilir; iş emri oluşturulunca bulgu otomatik onaylanır.
-   Önce **Onayla** ile onaylanan sorun bulguları ana sayfadaki **İş emri bekleyen
-   onaylı bulgular** listesinde toplanır; kullanıcı buradan kareyi açabilir veya
-   sorumlu birim, öncelik ve hedef tarih seçip aynı sayfada iş emri oluşturabilir.
-   Analizi çalıştırmak bulguyu kendiliğinden onaylamaz; onay yalnızca kullanıcı
-   işlemiyle olur.
+   yüksek etki önce olacak şekilde sıralanan **Bulgu kuyruğu** ve canlı durum özeti
+   görünür; özet inceleme bekleyen, onaylı, iş emrinde ve elenen bulgu sayılarını
+   ve sıradaki adımı bildirir. **İncele** kareyi sağ panelde açar. Doğru bulguda
+   **Onayla** seçilir; ardından **İş emrine gönder** ile sağ paneldeki iş emri
+   formu açılır ve sorumlu birim, öncelik (Normal/Acil), hedef tarih seçilip **İş
+   emri oluştur** düğmesine basılır. Hatalı tespitte **Ele** seçilip eleme nedeni
+   belirtilir; bulgu kuyruktan çıkar ve **Elendi** sekmesine geçer. İş emri
+   oluşturulan bulgu **İş emrinde** sekmesinde görünür. Sekmeler **Kuyruk /
+   Elendi / İş emrinde / Tümü** şeklindedir; elenen bulgu **Geri al** ile kuyruğa
+   dönebilir. Seçili alanın sınıf dağılımı **Tarama özetini CSV indir** düğmesiyle
+   indirilebilir. Önce sağ paneldeki **Onayla** düğmesiyle onaylanan sorun
+   bulguları ana sayfadaki **İş emri bekleyen onaylı bulgular** listesinde de
+   toplanır. Analizi çalıştırmak bulguyu kendiliğinden onaylamaz; onay yalnızca
+   kullanıcı işlemiyle olur.
 
 Güven eşiği, model önerilerinin ekranda hangi minimum güvenle gösterileceğini
 belirler. Varsayılan eşik 0.10'dur; düşürmek daha fazla aday gösterebilir ama

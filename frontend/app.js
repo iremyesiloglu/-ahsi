@@ -87,6 +87,7 @@ let citizenReports = [];
 let workOrders = [];
 let pendingWorkOrderFindings = [];
 let regionFindings = [];
+let priorityQueueFilter = "queue";
 let workOrderStatusFilter = "all";
 let workOrderSourceFilter = "all";
 let inferenceRunning = false;
@@ -520,6 +521,20 @@ async function loadReviewSummary() {
   await loadRegionFindings();
 }
 
+const findingQueueStateLabels = {
+  pending: "İnceleme bekliyor",
+  approved: "Onaylandı",
+  eliminated: "Elendi",
+  ordered: "İş emrinde",
+};
+
+function findingQueueState(detection) {
+  if (workOrders.some((order) => order.detection_id === detection.id)) return "ordered";
+  if (detection.review_status === "false_positive") return "eliminated";
+  if (detection.review_status === "approved") return "approved";
+  return "pending";
+}
+
 async function loadRegionFindings() {
   const section = document.querySelector("#priorityFindings");
   const list = document.querySelector("#priorityFindingList");
@@ -529,6 +544,8 @@ async function loadRegionFindings() {
     section.hidden = true;
     list.innerHTML = "";
     count.textContent = "0";
+    document.querySelector("#prioritySummary").innerHTML = "";
+    document.querySelector("#priorityNextStep").textContent = "";
     return;
   }
   section.hidden = false;
@@ -541,38 +558,187 @@ async function loadRegionFindings() {
   try {
     const records = await fetchJson(`/api/images?${params}`);
     const impactRank = { high: 0, medium: 1, info: 2 };
-    const statusRank = { pending: 0, approved: 1 };
+    const stateRank = { pending: 0, approved: 1, ordered: 2, eliminated: 3 };
     regionFindings = records
       .flatMap((record) => record.detections
-        .filter((detection) => detection.class_id !== 0 && detection.review_status !== "false_positive")
+        .filter((detection) => detection.class_id !== 0)
         .map((detection) => ({
           ...detection,
           image: record.image,
           imageName: (record.image || "").split("/").pop(),
+          reasonCode: detection.reason_code ?? "",
+          fieldNote: detection.field_note ?? "",
         })))
       .sort((a, b) =>
         (impactRank[a.accessibility_impact] ?? 9) - (impactRank[b.accessibility_impact] ?? 9)
-        || (statusRank[a.review_status] ?? 9) - (statusRank[b.review_status] ?? 9)
+        || (stateRank[findingQueueState(a)] ?? 9) - (stateRank[findingQueueState(b)] ?? 9)
         || Number(b.confidence) - Number(a.confidence));
-    count.textContent = regionFindings.length;
-    list.innerHTML = regionFindings.length
-      ? regionFindings.map((item) => `
-        <article class="priority-finding-card">
-          <img src="/${escapeHtml(item.image)}" alt="" loading="lazy">
-          <div>
-            <div class="workflow-card-heading">
-              <strong>${escapeHtml(classLabels[item.class_name] ?? item.class_name)}</strong>
-              <span class="workflow-status">${escapeHtml(statusLabels[item.review_status] ?? "İncelenecek")}</span>
-            </div>
-            <p>${escapeHtml(item.imageName)} · %${Math.round(Number(item.confidence) * 100)} güven · <span class="impact-${escapeHtml(item.accessibility_impact)}">${escapeHtml(impactLabels[item.accessibility_impact] ?? item.accessibility_impact)}</span></p>
-          </div>
-          <button class="button-secondary" type="button" data-open-finding-image="${escapeHtml(item.image)}" data-finding-id="${escapeHtml(item.id)}">İncele</button>
-        </article>
-      `).join("")
-      : '<p class="empty-report">Bu alanda henüz sorun bulgusu yok. Analiz edilmemiş kareler için “Seçili bölgeyi analiz et” düğmesine basın; bulunan sorunlar burada öncelik sırasına göre listelenir.</p>';
+    renderPriorityFindings();
   } catch (error) {
     section.hidden = false;
     list.innerHTML = `<p class="empty-report">Bölge bulguları yüklenemedi: ${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function renderPriorityFindingCard(item, canReview) {
+  const state = item.queueState;
+  const order = state === "ordered"
+    ? workOrders.find((entry) => entry.detection_id === item.id)
+    : null;
+  const actions = [];
+  if (canReview && state === "pending") {
+    actions.push(`<button class="button-secondary" type="button" data-approve-finding="${escapeHtml(item.id)}">Onayla</button>`);
+  }
+  if (canReview && state === "approved") {
+    actions.push(`<button class="primary-button" type="button" data-order-finding="${escapeHtml(item.id)}">İş emrine gönder</button>`);
+  }
+  if (canReview && (state === "pending" || state === "approved")) {
+    actions.push(`<button class="button-secondary" type="button" data-eliminate-finding="${escapeHtml(item.id)}">Ele</button>`);
+  }
+  if (canReview && state === "eliminated") {
+    actions.push(`<button class="button-secondary" type="button" data-restore-finding="${escapeHtml(item.id)}">Geri al</button>`);
+  }
+  actions.push(`<button class="button-secondary" type="button" data-open-finding-image="${escapeHtml(item.image)}" data-finding-id="${escapeHtml(item.id)}">İncele</button>`);
+
+  const notes = [];
+  if (state === "eliminated") {
+    notes.push(`<span class="priority-finding-note">Eleme nedeni: ${escapeHtml(reasonLabels[item.reasonCode] ?? item.reasonCode ?? "Belirtilmedi")}</span>`);
+  }
+  if (order) {
+    notes.push(`<span class="priority-finding-note">İş emri: ${escapeHtml(order.title)} · ${escapeHtml(order.department)} · ${escapeHtml(workOrderStatusLabels[order.status] ?? order.status)}</span>`);
+  }
+  if (!canReview) {
+    notes.push('<span class="priority-finding-note">Durumu değiştirmek için yönetici veya incelemeci yetkisi gerekir.</span>');
+  }
+
+  const eliminatePanel = canReview && (state === "pending" || state === "approved") ? `
+    <div class="eliminate-panel" hidden>
+      <label for="eliminate-reason-${escapeHtml(item.id)}">Eleme nedeni</label>
+      <select id="eliminate-reason-${escapeHtml(item.id)}" class="eliminate-reason">
+        ${Object.entries(reasonLabels).map(([code, label]) => `<option value="${escapeHtml(code)}">${escapeHtml(label)}</option>`).join("")}
+      </select>
+      <button class="primary-button" type="button" data-confirm-eliminate="${escapeHtml(item.id)}">Ele</button>
+      <button class="button-secondary" type="button" data-cancel-eliminate>Vazgeç</button>
+    </div>` : "";
+
+  return `
+    <article class="priority-finding-card state-${state}" data-finding-card="${escapeHtml(item.id)}">
+      <img src="/${escapeHtml(item.image)}" alt="" loading="lazy">
+      <div>
+        <div class="workflow-card-heading">
+          <strong>${escapeHtml(classLabels[item.class_name] ?? item.class_name)}</strong>
+          <span class="workflow-status status-${state}">${escapeHtml(findingQueueStateLabels[state])}</span>
+        </div>
+        <p>${escapeHtml(item.imageName)} · %${Math.round(Number(item.confidence) * 100)} güven · <span class="impact-${escapeHtml(item.accessibility_impact)}">${escapeHtml(impactLabels[item.accessibility_impact] ?? item.accessibility_impact)}</span></p>
+        ${notes.join("")}
+      </div>
+      <div class="priority-finding-actions">${actions.join("")}</div>
+      ${eliminatePanel}
+    </article>`;
+}
+
+function renderPriorityFindings() {
+  const section = document.querySelector("#priorityFindings");
+  const list = document.querySelector("#priorityFindingList");
+  const count = document.querySelector("#priorityFindingCount");
+  const summary = document.querySelector("#prioritySummary");
+  const nextStep = document.querySelector("#priorityNextStep");
+  const tabs = document.querySelector("#priorityQueueTabs");
+  if (!selectedRegionBounds || section.hidden) return;
+
+  const items = regionFindings.map((item) => ({
+    ...item,
+    queueState: findingQueueState(item),
+  }));
+  const counts = {
+    pending: items.filter((item) => item.queueState === "pending").length,
+    approved: items.filter((item) => item.queueState === "approved").length,
+    eliminated: items.filter((item) => item.queueState === "eliminated").length,
+    ordered: items.filter((item) => item.queueState === "ordered").length,
+    total: items.length,
+  };
+  counts.queue = counts.pending + counts.approved;
+  const activeFilter = ["queue", "eliminated", "ordered", "all"].includes(priorityQueueFilter)
+    ? priorityQueueFilter
+    : "queue";
+  priorityQueueFilter = activeFilter;
+  const visible = items.filter((item) => {
+    if (activeFilter === "queue") return item.queueState === "pending" || item.queueState === "approved";
+    if (activeFilter === "eliminated") return item.queueState === "eliminated";
+    if (activeFilter === "ordered") return item.queueState === "ordered";
+    return true;
+  });
+  count.textContent = visible.length;
+
+  summary.innerHTML = [
+    ["pending", "İnceleme bekleyen", counts.pending],
+    ["approved", "Onaylı · iş emri bekliyor", counts.approved],
+    ["ordered", "İş emrinde", counts.ordered],
+    ["eliminated", "Elendi", counts.eliminated],
+  ].map(([state, label, value]) =>
+    `<span class="priority-summary-item ${state}">${escapeHtml(label)} <strong>${value}</strong></span>`
+  ).join("");
+
+  if (!counts.total) {
+    nextStep.textContent = "Bu alanda değerlendirilecek sorun bulgusu yok.";
+  } else if (!counts.queue) {
+    nextStep.textContent =
+      `Tarama sonuçları tamamlandı: ${counts.ordered} bulgu iş emrine dönüştü, ${counts.eliminated} bulgu elendi.`;
+  } else {
+    const steps = [];
+    if (counts.pending) steps.push(`${counts.pending} bulguyu inceleyip onaylayın veya eleyin`);
+    if (counts.approved) steps.push(`${counts.approved} onaylı bulguyu iş emrine gönderin`);
+    nextStep.textContent = `Sonraki adım: ${steps.join("; ")}.`;
+  }
+
+  const filterLabels = { queue: "Kuyruk", eliminated: "Elendi", ordered: "İş emrinde", all: "Tümü" };
+  const filterCounts = { ...counts, all: counts.total };
+  for (const button of tabs.querySelectorAll("[data-finding-filter]")) {
+    const filter = button.dataset.findingFilter;
+    button.textContent = `${filterLabels[filter]} (${filterCounts[filter] ?? 0})`;
+    const active = filter === activeFilter;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+
+  if (!visible.length) {
+    const emptyMessages = {
+      queue: "Kuyrukta inceleme bekleyen bulgu yok. Tüm bulgular elendi veya iş emrine dönüştü.",
+      eliminated: "Bu alanda elenen bulgu yok. Hatalı tespitleri “Ele” ile buraya taşıyabilirsiniz.",
+      ordered: "Bu alanda iş emrine dönüştürülen bulgu yok.",
+      all: "Bu alanda değerlendirilecek sorun bulgusu yok.",
+    };
+    list.innerHTML = `<p class="empty-report">${escapeHtml(emptyMessages[activeFilter])}</p>`;
+    return;
+  }
+  const canReview = ["admin", "reviewer"].includes(currentUser?.role);
+  list.innerHTML = visible.map((item) => renderPriorityFindingCard(item, canReview)).join("");
+}
+
+async function submitFindingDecision(detectionId, body, successMessage) {
+  if (!["admin", "reviewer"].includes(currentUser?.role)) return;
+  const card = document.querySelector(`[data-finding-card="${detectionId}"]`);
+  const buttons = card ? [...card.querySelectorAll("button")] : [];
+  buttons.forEach((button) => { button.disabled = true; });
+  try {
+    await fetchJson(`/api/review/${encodeURIComponent(detectionId)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    hideNotice();
+    await Promise.all([
+      loadImages(),
+      loadApprovedReports(),
+      loadReviewSummary(),
+      loadWorkflowData(),
+    ]);
+    await reloadGeoPoints();
+    renderPriorityFindings();
+    if (successMessage) showNotice(successMessage);
+  } catch (error) {
+    buttons.forEach((button) => { button.disabled = false; });
+    showNotice(`Bulgu durumu güncellenemedi. ${error.message}`);
   }
 }
 
@@ -745,6 +911,7 @@ async function finishRegionDraw(event) {
 
   selectedRegionRectangle?.remove();
   selectedRegionBounds = bounds;
+  priorityQueueFilter = "queue";
   selectedRegionRectangle = draftRegionRectangle;
   draftRegionRectangle = null;
   draftRegionStart = null;
@@ -1119,6 +1286,7 @@ async function loadWorkflowData() {
     renderCitizenReports();
     renderWorkOrders();
     renderPendingWorkOrders();
+    renderPriorityFindings();
     updateReviewControls(images[imageIndex]?.detections.find((item) => item.id === selectedDetectionId));
   } catch (error) {
     showNotice(`Bildirimler ve iş emirleri yüklenemedi. ${error.message}`);
@@ -1236,10 +1404,74 @@ document.addEventListener("click", (event) => {
   focusWorkOrder(button.dataset.focusWorkOrder);
 });
 
-document.querySelector("#priorityFindingList").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-open-finding-image]");
+document.querySelector("#priorityQueueTabs").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-finding-filter]");
   if (!button) return;
-  void openMapImage(button.dataset.openFindingImage, button.dataset.findingId);
+  priorityQueueFilter = button.dataset.findingFilter;
+  renderPriorityFindings();
+});
+
+document.querySelector("#priorityFindingList").addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  if (button.matches("[data-open-finding-image]")) {
+    void openMapImage(button.dataset.openFindingImage, button.dataset.findingId);
+    return;
+  }
+  if (!["admin", "reviewer"].includes(currentUser?.role)) return;
+  const findingById = (id) => regionFindings.find((item) => item.id === id);
+  if (button.matches("[data-approve-finding]")) {
+    const item = findingById(button.dataset.approveFinding);
+    if (!item) return;
+    await submitFindingDecision(
+      item.id,
+      { status: "approved", field_note: item.fieldNote ?? "", reason_code: "" },
+      "Bulgu onaylandı. Şimdi “İş emrine gönder” ile sorumlu belediye birimine iletebilirsiniz.",
+    );
+    return;
+  }
+  if (button.matches("[data-eliminate-finding]")) {
+    const panel = button.closest(".priority-finding-card")?.querySelector(".eliminate-panel");
+    if (panel) {
+      panel.hidden = false;
+      panel.querySelector("select")?.focus();
+    }
+    return;
+  }
+  if (button.matches("[data-cancel-eliminate]")) {
+    const panel = button.closest(".eliminate-panel");
+    if (panel) panel.hidden = true;
+    return;
+  }
+  if (button.matches("[data-confirm-eliminate]")) {
+    const item = findingById(button.dataset.confirmEliminate);
+    const reason = button.closest(".eliminate-panel")?.querySelector("select")?.value || "other";
+    if (!item) return;
+    await submitFindingDecision(
+      item.id,
+      { status: "false_positive", field_note: item.fieldNote ?? "", reason_code: reason },
+      `Bulgu elendi (${reasonLabels[reason] ?? reason}). “Elendi” sekmesinden görebilirsiniz.`,
+    );
+    return;
+  }
+  if (button.matches("[data-restore-finding]")) {
+    const item = findingById(button.dataset.restoreFinding);
+    if (!item) return;
+    await submitFindingDecision(
+      item.id,
+      { status: "pending", field_note: item.fieldNote ?? "", reason_code: "" },
+      "Bulgu inceleme kuyruğuna geri alındı.",
+    );
+    return;
+  }
+  if (button.matches("[data-order-finding]")) {
+    const item = findingById(button.dataset.orderFinding);
+    if (!item) return;
+    await openMapImage(item.image, item.id);
+    document.querySelector("#findingWorkOrderForm")?.scrollIntoView({ behavior: "auto", block: "center" });
+    document.querySelector("#findingDepartment")?.focus({ preventScroll: true });
+    showNotice("Bulgu sağ panelde açıldı. Sorumlu birim, öncelik ve hedef tarihi seçip iş emrini oluşturun; iş emri oluşturulunca bulgu ilgili birime iletilir.");
+  }
 });
 
 document.querySelector("#downloadAreaSummary").addEventListener("click", async () => {
@@ -1714,6 +1946,7 @@ async function analyzeSelectedRegion() {
     }
     selectedDetectionId = null;
     imageIndex = 0;
+    priorityQueueFilter = "queue";
     await Promise.all([
       loadMeta(),
       loadImages(),
@@ -1741,8 +1974,8 @@ async function analyzeSelectedRegion() {
     } else if (detectionsTotal) {
       const nextStep =
         targetFinding && targetFinding.class_id !== 0
-          ? "İlk sorun bulgusu açıldı ve seçildi. Sağ paneldeki İş emri bölümünden sorumlu birimi seçip doğrudan iş emri oluşturun; iş emri oluşturulunca bulgu onaylanır."
-          : "Bulguları inceleyip onaylayın; onaylanan sorun bulguları için iş emri oluşturabilirsiniz.";
+          ? "İlk sorun bulgusu sağ panelde açıldı. Bulgu kuyruğunda doğru bulguları Onayla ile işleme alıp İş emrine gönder ile ilgili birime iletin; hatalı tespitleri Ele ile kuyruktan çıkarın."
+          : "Bulgu kuyruğunda doğru bulguları Onayla ile işleme alıp İş emrine gönderin; hatalı tespitleri Ele ile kuyruktan çıkarın.";
       showNotice(
         `${analyzedTotal} kare analiz edildi, ${detectionsTotal} model bulgusu üretildi. ${nextStep}`,
       );
@@ -1752,7 +1985,12 @@ async function analyzeSelectedRegion() {
         "Bu, bu bölgede sorun olmadığı anlamına gelmez; eşiği düşürüp yeniden deneyebilir veya saha kontrolü isteyebilirsiniz.",
       );
     }
-    document.querySelector(".canvas-panel")?.scrollIntoView({ behavior: "auto", block: "start" });
+    const prioritySection = document.querySelector("#priorityFindings");
+    if (prioritySection && !prioritySection.hidden) {
+      prioritySection.scrollIntoView({ behavior: "auto", block: "start" });
+    } else {
+      document.querySelector(".canvas-panel")?.scrollIntoView({ behavior: "auto", block: "start" });
+    }
   } catch (error) {
     showNotice(`Bölge analizi tamamlanamadı. ${error.message}`);
     await reloadGeoPoints().catch(() => {});

@@ -377,6 +377,26 @@ textarea {
 .priority-finding-card p { margin: 3px 0 0; color: var(--muted); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
 .priority-finding-card .workflow-status { margin-left: 4px; }
 .priority-finding-card button { min-height: 30px; padding: 5px 10px; font-size: 10px; }
+.priority-summary { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.priority-summary-item { padding: 4px 9px; border: 1px solid var(--line); border-radius: 20px; color: var(--muted); background: #fff; font-size: 10px; }
+.priority-summary-item strong { margin-left: 2px; color: var(--ink); }
+.priority-summary-item.pending strong { color: #9a611d; }
+.priority-summary-item.approved strong { color: #1b6e4e; }
+.priority-summary-item.ordered strong { color: var(--blue-dark); }
+.priority-summary-item.eliminated strong { color: #a63e32; }
+#priorityNextStep { margin: 2px 0 8px; }
+.priority-finding-actions { display: grid; gap: 5px; min-width: 96px; }
+.priority-finding-card .priority-finding-actions button { width: 100%; }
+.priority-finding-card.state-eliminated { background: #fafafa; }
+.priority-finding-card.state-eliminated img { opacity: .55; }
+.priority-finding-card .workflow-status.status-pending { color: #8a5a1a; background: #fff3df; }
+.priority-finding-card .workflow-status.status-approved { color: #1b6e4e; background: #e7f5ef; }
+.priority-finding-card .workflow-status.status-eliminated { color: #8b3a30; background: #fbe9e6; }
+.priority-finding-note { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.eliminate-panel { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.eliminate-panel label { margin: 0; font-size: 10px; }
+.eliminate-panel select { width: auto; min-width: 140px; margin: 0; padding: 5px 8px; font-size: 10px; }
+.eliminate-panel button { min-height: 30px; padding: 5px 10px; font-size: 10px; }
 .map-attribution { margin: 5px 0 0; color: var(--muted); font-size: 10px; }
 .map-attribution a { color: inherit; }
 .route-safety-note { margin: 10px 0 0; color: #76521f; font-size: 11px; line-height: 1.5; }
@@ -492,6 +512,7 @@ textarea {
   .workflow-grid { grid-template-columns: 1fr; }
   .priority-finding-card { grid-template-columns: 62px minmax(0, 1fr) auto; }
   .priority-finding-card img { width: 62px; height: 48px; }
+  .priority-finding-actions { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .work-order-form-row { grid-template-columns: 1fr; }
   .recommendation-grid { grid-template-columns: 1fr; }
   .workflow-panel > .panel-heading { align-items: flex-start; }

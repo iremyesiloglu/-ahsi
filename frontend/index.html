@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Düzce Erişilebilirlik İnceleme</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/styles.css?v=20261226-6">
+  <link rel="stylesheet" href="/styles.css?v=20261226-8">
 </head>
 <body>
   <section id="loginScreen" class="auth-screen">
@@ -80,10 +80,18 @@
       </section>
       <section id="priorityFindings" class="area-analysis priority-findings" hidden aria-live="polite">
         <div class="panel-heading">
-          <div><span class="section-kicker">TARAMA SONUÇLARI</span><h3>Öncelikli bulgu kuyruğu</h3></div>
+          <div><span class="section-kicker">TARAMA SONRASI İNCELEME</span><h3>Bulgu kuyruğu</h3></div>
           <span id="priorityFindingCount" class="count-pill">0</span>
         </div>
-        <p class="report-description">Yüksek etki önce olacak şekilde sıralanır; hatalı tespit olarak işaretlenenler listeden çıkar. “İncele” düğmesi kareyi sağ panelde açar.</p>
+        <p class="report-description">Yüksek etki önce sıralanır. Bulguyu sağ panelde açıp inceleyin; doğruysa <strong>Onayla</strong> deyip <strong>İş emrine gönder</strong> ile ilgili birime iletin, hatalıysa nedenini seçip <strong>Ele</strong> ile kuyruktan çıkarın.</p>
+        <div id="prioritySummary" class="priority-summary" aria-live="polite"></div>
+        <p id="priorityNextStep" class="report-description"></p>
+        <div id="priorityQueueTabs" class="work-order-tabs" role="group" aria-label="Bulgu durumuna göre filtrele">
+          <button class="filter-chip active" type="button" data-finding-filter="queue" aria-pressed="true">Kuyruk</button>
+          <button class="filter-chip" type="button" data-finding-filter="eliminated" aria-pressed="false">Elendi</button>
+          <button class="filter-chip" type="button" data-finding-filter="ordered" aria-pressed="false">İş emrinde</button>
+          <button class="filter-chip" type="button" data-finding-filter="all" aria-pressed="false">Tümü</button>
+        </div>
         <div id="priorityFindingList" class="priority-finding-list"></div>
       </section>
     </section>
@@ -386,6 +394,6 @@
   </main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/app.js?v=20261226-6"></script>
+  <script src="/app.js?v=20261226-8"></script>
 </body>
 </html>

@@ -135,10 +135,15 @@ dosyasındadır ve güven eşiği değiştirilince yeniden hesaplanmaz.
    alandaki analiz edilmemiş kare sayısını gösterir ve yalnızca admin/reviewer
    rolüne açıktır. Analiz paketler hâlinde ilerler; bittiğinde ilk sorun bulgusu
    açılıp otomatik seçilir, harita noktaları, özetler ve raporlar güncellenir.
-   Haritanın altında yüksek etki önce olacak şekilde sıralanan **Öncelikli bulgu
-   kuyruğu** listelenir; hatalı tespit olarak işaretlenenler bu listede görünmez.
-   **İncele** düğmesi bulgunun karesini sağ panelde açar. Seçili alanın sınıf
-   dağılımı **Tarama özetini CSV indir** ile dışa aktarılabilir.
+   Haritanın altında yüksek etki önce olacak şekilde sıralanan **Bulgu kuyruğu**
+   ve canlı durum özeti görünür: inceleme bekleyen, onaylı, iş emrinde ve elenen
+   bulgu sayıları ile sıradaki adım yazılır. Her kartta **Onayla**, **Ele** ve
+   **İncele** düğmeleri vardır; **Ele** tıklanınca hata nedeni seçilir ve bulgu
+   kuyruktan çıkarılıp **Elendi** sekmesine taşınır. Onaylanan bulgu **İş emrine
+   gönder** düğmesiyle sağ paneldeki iş emri formunda açılır; iş emri oluşturulan
+   bulgu **İş emrinde** sekmesine geçer. Sekmelerde **Kuyruk / Elendi / İş emrinde
+   / Tümü** filtreleri ve elenen bulgular için **Geri al** vardır. Seçili alanın
+   sınıf dağılımı **Tarama özetini CSV indir** ile dışa aktarılabilir.
    Sağ paneldeki **İş emri** bölümünde sorumlu birim, öncelik (Normal/Acil) ve
    hedef tarih seçilip **İş emri oluştur** düğmesine doğrudan basılabilir; iş emri
    oluşturulunca bulgu otomatik onaylanır.
