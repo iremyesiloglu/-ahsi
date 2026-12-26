@@ -627,7 +627,11 @@ function beginRegionDraw(event) {
   if (event.target.closest?.(".leaflet-control")) return;
   event.preventDefault();
   const container = routeMap.getContainer();
-  container.setPointerCapture(event.pointerId);
+  try {
+    container.setPointerCapture(event.pointerId);
+  } catch {
+    // Pointer capture is optional; window-level listeners still track the drag.
+  }
   routeMap.dragging.disable();
   draftRegionStart = routeMap.mouseEventToLatLng(event);
   draftRegionRectangle?.remove();
@@ -717,9 +721,9 @@ async function initializeGeoMap() {
     }).addTo(routeMap);
     const container = routeMap.getContainer();
     container.addEventListener("pointerdown", beginRegionDraw);
-    container.addEventListener("pointermove", updateRegionDraw);
-    container.addEventListener("pointerup", (event) => { void finishRegionDraw(event); });
-    container.addEventListener("pointercancel", cancelRegionDraw);
+    window.addEventListener("pointermove", updateRegionDraw);
+    window.addEventListener("pointerup", (event) => { void finishRegionDraw(event); });
+    window.addEventListener("pointercancel", cancelRegionDraw);
     await reloadGeoPoints();
     mapStatus.textContent =
       `${geoPoints.length} Düzce GPS noktası yüklendi. Haritanın tüm Düzce görünümünde, nokta olmayan yerler dahil alan seçebilirsiniz.`;
