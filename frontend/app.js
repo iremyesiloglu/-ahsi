@@ -743,7 +743,7 @@ async function openMapImage(imagePath) {
     }
     imageIndex = index;
     await renderImage();
-    document.querySelector(".canvas-panel").scrollIntoView({ behavior: "smooth", block: "center" });
+    document.querySelector(".canvas-panel").scrollIntoView({ behavior: "auto", block: "start" });
   } catch (error) {
     showNotice(`Harita görseli açılamadı. ${error.message}`);
   }
