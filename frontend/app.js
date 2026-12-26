@@ -81,6 +81,7 @@ let regionSelectionActive = false;
 let currentUser = null;
 let citizenReports = [];
 let workOrders = [];
+let pendingWorkOrderFindings = [];
 let inferenceRunning = false;
 let regionInferenceRunning = false;
 
@@ -881,14 +882,75 @@ function renderWorkOrders() {
     : '<p class="report-description">Henüz iş emri oluşturulmadı.</p>';
 }
 
+function renderPendingWorkOrders() {
+  const container = document.querySelector("#pendingWorkOrderList");
+  document.querySelector("#pendingWorkOrderCount").textContent = pendingWorkOrderFindings.length;
+  const canManage = ["admin", "reviewer"].includes(currentUser?.role);
+  if (!pendingWorkOrderFindings.length) {
+    container.innerHTML =
+      '<p class="empty-report">İş emri bekleyen onaylı bulgu yok. Kare incelemesinde bir sorun bulgusunu onayladığınızda burada görünür.</p>';
+    return;
+  }
+  container.innerHTML = pendingWorkOrderFindings.map((item) => {
+    const suggested = suggestedDepartmentByCategory[item.className] ?? "Fen İşleri";
+    const label = classLabels[item.className] ?? item.className;
+    return `
+      <article class="pending-work-order-card">
+        <div class="workflow-card-heading">
+          <strong>${escapeHtml(label)}</strong>
+          <span class="workflow-status">Onaylandı</span>
+        </div>
+        <p>${escapeHtml(item.imageName)} · %${Math.round(item.confidence * 100)} güven</p>
+        ${item.fieldNote ? `<p class="report-description">${escapeHtml(item.fieldNote)}</p>` : ""}
+        <button class="button-secondary" type="button" data-open-pending-image="${escapeHtml(item.image)}">Kareyi incele</button>
+        ${canManage ? `
+          <form class="pending-work-order-form" data-detection-id="${escapeHtml(item.id)}">
+            <label for="pending-department-${escapeHtml(item.id)}">Sorumlu birim</label>
+            <div class="pending-work-order-row">
+              <select id="pending-department-${escapeHtml(item.id)}" name="department" required>
+                ${workOrderDepartments.map((department) => `<option value="${escapeHtml(department)}" ${department === suggested ? "selected" : ""}>${escapeHtml(department)}</option>`).join("")}
+              </select>
+              <button class="primary-button" type="submit">İş emri oluştur</button>
+            </div>
+          </form>` : '<span class="report-description">İş emri oluşturmak için yönetici veya incelemeci yetkisi gerekir.</span>'}
+      </article>
+    `;
+  }).join("");
+}
+
 async function loadWorkflowData() {
   try {
-    [citizenReports, workOrders] = await Promise.all([
+    const pendingParams = addRegionBounds(new URLSearchParams({
+      class_name: "Tümü",
+      confidence: "0",
+      review_status: "approved",
+      accessibility_impact: "all",
+    }));
+    const [reports, orders, approvedImages] = await Promise.all([
       fetchJson("/api/citizen-reports"),
       fetchJson("/api/work-orders"),
+      fetchJson(`/api/images?${pendingParams}`),
     ]);
+    citizenReports = reports;
+    workOrders = orders;
+    const orderedDetectionIds = new Set(
+      workOrders.map((order) => order.detection_id).filter(Boolean)
+    );
+    pendingWorkOrderFindings = approvedImages.flatMap((record) =>
+      record.detections
+        .filter((detection) => detection.class_id !== 0 && !orderedDetectionIds.has(detection.id))
+        .map((detection) => ({
+          id: detection.id,
+          image: record.image,
+          imageName: (record.image || "").split("/").pop(),
+          className: detection.class_name,
+          confidence: detection.confidence,
+          fieldNote: detection.field_note ?? "",
+        }))
+    );
     renderCitizenReports();
     renderWorkOrders();
+    renderPendingWorkOrders();
     updateReviewControls(images[imageIndex]?.detections.find((item) => item.id === selectedDetectionId));
   } catch (error) {
     showNotice(`Bildirimler ve iş emirleri yüklenemedi. ${error.message}`);
@@ -963,6 +1025,37 @@ document.querySelector("#workOrderList").addEventListener("submit", async (event
     await loadWorkflowData();
   } catch (error) {
     showNotice(`İş emri güncellenemedi. ${error.message}`);
+  }
+});
+
+document.querySelector("#pendingWorkOrderList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-open-pending-image]");
+  if (!button) return;
+  void openMapImage(button.dataset.openPendingImage);
+});
+
+document.querySelector("#pendingWorkOrderList").addEventListener("submit", async (event) => {
+  const form = event.target.closest(".pending-work-order-form");
+  if (!form) return;
+  event.preventDefault();
+  const result = document.querySelector("#pendingWorkOrderStatus");
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  result.textContent = "İş emri oluşturuluyor…";
+  try {
+    const order = await fetchJson(`/api/detections/${encodeURIComponent(form.dataset.detectionId)}/work-orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        department: new FormData(form).get("department"),
+      }),
+    });
+    await Promise.all([loadWorkflowData(), reloadGeoPoints()]);
+    result.textContent = `İş emri oluşturuldu: ${order.title} · ${order.department}.`;
+  } catch (error) {
+    result.textContent = `İş emri oluşturulamadı: ${error.message}`;
+  } finally {
+    if (submitButton.isConnected) submitButton.disabled = false;
   }
 });
 
@@ -1167,6 +1260,7 @@ async function refreshMapRegionData() {
       loadImages(),
       loadApprovedReports(),
       loadReviewSummary(),
+      loadWorkflowData(),
     ]);
   } catch (error) {
     showNotice(`Seçilen alanın verileri yüklenemedi. ${error.message}`);
@@ -1244,7 +1338,7 @@ async function saveReviewStatus(status) {
       throw new Error(result?.detail ?? `Sunucu isteği başarısız (${response.status}).`);
     }
     saved = true;
-    await Promise.all([loadImages(), loadApprovedReports(), loadReviewSummary()]);
+    await Promise.all([loadImages(), loadApprovedReports(), loadReviewSummary(), loadWorkflowData()]);
     await reloadGeoPoints();
     reviewActionResult.textContent = `${statusLabels[status]} olarak kaydedildi.`;
   } catch (error) {
@@ -1272,7 +1366,7 @@ runInferenceButton.addEventListener("click", async () => {
   try {
     const inferenceResult = await fetchJson(`/api/infer?${params}`, { method: "POST" });
     selectedDetectionId = null;
-    await Promise.all([loadMeta(), loadImages(), loadApprovedReports(), loadReviewSummary()]);
+    await Promise.all([loadMeta(), loadImages(), loadApprovedReports(), loadReviewSummary(), loadWorkflowData()]);
     await reloadGeoPoints();
     const updatedIndex = images.findIndex((item) => item.image === currentImage);
     if (updatedIndex >= 0) {
@@ -1383,7 +1477,7 @@ resetInferenceButton.addEventListener("click", async () => {
   try {
     await fetchJson(`/api/infer/reset?${params}`, { method: "POST" });
     selectedDetectionId = null;
-    await Promise.all([loadMeta(), loadImages(), loadApprovedReports(), loadReviewSummary()]);
+    await Promise.all([loadMeta(), loadImages(), loadApprovedReports(), loadReviewSummary(), loadWorkflowData()]);
     await reloadGeoPoints();
     const restoredIndex = images.findIndex((item) => item.image === currentImage);
     if (restoredIndex >= 0) {

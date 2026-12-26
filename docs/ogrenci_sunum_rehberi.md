@@ -84,8 +84,10 @@ iyileştirmez; eğitim için ayrıca insan tarafından etiketlenmeleri gerekir.
    kalan kare sayısını döndürür. Arayüz kalan kare kalmayıncaya kadar paketleri
    sırayla ister ve ilerlemeyi üst bildirim alanında gösterir.
 5. Analiz bitince bulgulu ilk kare açılır. Kullanıcı bulguları inceleyip onaylar;
-   onaylanan sorun bulgusu için iş emri oluşturabilir. Analizi çalıştırmak bulguyu
-   otomatik onaylamaz.
+   onaylanan sorun bulguları ana sayfadaki **İş emri bekleyen onaylı bulgular**
+   listesinde toplanır. Kullanıcı buradan kareyi açabilir veya sorumlu birimi
+   seçip aynı sayfada iş emri oluşturabilir. Analizi çalıştırmak bulguyu otomatik
+   onaylamaz.
 
 Güven eşiği, model önerilerinin ekranda hangi minimum güvenle gösterileceğini
 belirler. Varsayılan eşik 0.10'dur; düşürmek daha fazla aday gösterebilir ama
@@ -107,11 +109,15 @@ oluşturabilir; başlık bildirim türüne göre otomatik hazırlanır. İş emr
 
 Model bulguları da aynı akışa bağlanır: incelemeci bir sorun bulgusunu (rampa
 dışındaki `missing_ramp`, `obstacle` veya `surface_problem`) onayladıktan sonra
-sağ paneldeki **İş emri** bölümünden sorumlu birimi seçip **İş emri oluştur**
-düğmesine basar. Aynı bulgu için yalnızca bir iş emri açılabilir; iş emri
+bulgu ana sayfadaki **İş emri bekleyen onaylı bulgular** listesine ve sağ
+paneldeki **İş emri** bölümüne düşer. Sorumlu birim seçilip **İş emri oluştur**
+düğmesine basılır; iş emri aynı sayfadan açılır, kuyruktan çıkar ve iş emri
+listesine eklenir. Aynı bulgu için yalnızca bir iş emri açılabilir; iş emri
 listesinde bulgunun karesi **Kareyi incele** düğmesiyle açılır ve durum, birim,
 saha notu vatandaş bildirimi iş emirleriyle aynı karttan güncellenir. `curb_ramp`
-olumlu bilgi sınıfı olduğu için iş emri oluşturmaz.
+olumlu bilgi sınıfı olduğu için iş emri oluşturmaz. Haritada alan seçiliyse
+kuyruk yalnızca o alandaki bulguları gösterir; `viewer` rolü kuyruğu görebilir
+ancak iş emri oluşturamaz.
 
 Üst menüdeki **Öneriler** bağlantısı, bulgu sınıflarına göre genel kontrol
 adımlarını ve vatandaş bildirimi için izlenecek sırayı gösterir. Bu bölüm sabit

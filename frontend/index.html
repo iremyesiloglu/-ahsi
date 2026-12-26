@@ -267,7 +267,16 @@
         <div><span class="section-kicker">SAHA GERİ BİLDİRİMİ</span><h2>Vatandaş bildirimleri ve iş emirleri</h2></div>
         <a href="/citizen-report.html" target="_blank" rel="noopener">Vatandaş bildirim formunu aç</a>
       </div>
-      <p class="report-description">Bu iş akışı Düzce ili içindir. Model bulgularını kare incelemesinde onayladıktan sonra aynı panelden iş emri oluşturabilirsiniz; vatandaş bildirimleri de burada incelenir. Bildirim ve fotoğrafları yalnızca giriş yapmış belediye kullanıcıları görür. Yeni bildirimi inceleyip önerilen birimi kontrol et; ardından tek düğmeyle iş emri oluştur. Başlık otomatik hazırlanır; birimi değiştirebilirsin. Oluşturma ve güncelleme için yönetici veya incelemeci rolü gerekir.</p>
+      <p class="report-description">Bu iş akışı Düzce ili içindir. Model bulgularını kare incelemesinde onayladıktan sonra aynı sayfadaki iş emri listesinden veya sağ panelden iş emri oluşturabilirsiniz; vatandaş bildirimleri de burada incelenir. Bildirim ve fotoğrafları yalnızca giriş yapmış belediye kullanıcıları görür. Yeni bildirimi inceleyip önerilen birimi kontrol et; ardından tek düğmeyle iş emri oluştur. Başlık otomatik hazırlanır; birimi değiştirebilirsin. Oluşturma ve güncelleme için yönetici veya incelemeci rolü gerekir.</p>
+      <div class="pending-work-orders">
+        <div class="workflow-card-heading">
+          <h3>İş emri bekleyen onaylı bulgular</h3>
+          <span id="pendingWorkOrderCount" class="count-pill">0</span>
+        </div>
+        <p class="report-description">Kare incelemesinde onayladığınız sorun bulguları burada listelenir; bir alan seçiliyse yalnızca o alandaki bulgular gösterilir. Sorumlu birimi seçip aynı sayfada iş emri oluşturabilirsiniz. Rampa bulguları iş emri gerektirmez ve iş emri açılmış bulgular bu listeden çıkar.</p>
+        <p id="pendingWorkOrderStatus" class="report-description" role="status" aria-live="polite"></p>
+        <div id="pendingWorkOrderList" class="workflow-list" aria-live="polite"></div>
+      </div>
       <div class="workflow-grid">
         <section>
           <h3>Vatandaş bildirimleri</h3>

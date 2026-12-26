@@ -135,11 +135,12 @@ dosyasındadır ve güven eşiği değiştirilince yeniden hesaplanmaz.
    olarak işaretleyebilir veya bekletebilir. Hatalı tespitler sorun sayımına ve
    onaylı rapora dahil edilmez; henüz onaylanmayan model bulguları ekranda inceleme
    bekliyor olarak belirtilir.
-5. Onaylanan bir sorun bulgusu (rampa dışındaki sınıflar) seçildiğinde sağ panelde
-   **İş emri** bölümü açılır; sorumlu birim seçilip **İş emri oluştur** düğmesine
-   basılır. İş emri, bulgunun karesi, sınıfı ve koordinatıyla birlikte iş emri
-   listesine eklenir; aynı bulgu için ikinci iş emri oluşturulamaz. `curb_ramp`
-   bilgi sınıfı olduğu için iş emri oluşturmaz.
+5. Onaylanan bir sorun bulgusu (rampa dışındaki sınıflar) sağ paneldeki **İş emri**
+   bölümünde ve ana sayfadaki **İş emri bekleyen onaylı bulgular** listesinde
+   görünür. Sorumlu birim seçilip **İş emri oluştur** düğmesine basılır; böylece
+   sayfadan ayrılmadan iş emri açılır. İş emri, bulgunun karesi, sınıfı ve
+   koordinatıyla birlikte iş emri listesine eklenir; aynı bulgu için ikinci iş
+   emri oluşturulamaz. `curb_ramp` bilgi sınıfı olduğu için iş emri oluşturmaz.
 6. **Alan seçimini temizle** tüm veri kümesine geri döner.
 
 Örnek sunum akışı: giriş yap → haritada alan seç → **Seçili bölgeyi analiz et** →
@@ -171,6 +172,12 @@ doğrulanmış belediye envanteri değil prototip veri kümesidir.
   "Kaldırım geçiş engeli saha incelemesi"); birim, durum ve saha notu vatandaş
   bildirimi iş emirleriyle aynı karttan güncellenir. Eski veritabanları sunucu
   açılışında otomatik yeni şemaya taşınır.
+- Onaylanan sorun bulguları ana sayfadaki **İş emri bekleyen onaylı bulgular**
+  listesinde toplanır; haritada alan seçiliyse liste yalnızca o alandaki bulguları
+  gösterir. Kuyruktan **Kareyi incele** ile kare açılabilir veya sorumlu birim
+  seçilip aynı sayfada iş emri oluşturulabilir. İş emri açılan bulgu kuyruktan
+  çıkar; rampa bulguları kuyruğa girmez. `viewer` rolü kuyruğu görebilir ancak iş
+  emri oluşturamaz.
 - Fotoğraflar 180 gün sonra otomatik silinir; bildirim, konum ve varsa iş emri
   kalır. Temizlik sunucu başlarken ve bildirimler okunup eklenirken çalışır.
   `CITIZEN_PHOTO_RETENTION_DAYS` ile fotoğraf süresi değiştirilebilir.
