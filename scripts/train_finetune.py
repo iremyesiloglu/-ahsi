@@ -423,7 +423,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--project",
         default="runs/train",
-        help="Output project dir (runs/train/accessibility_finetune matches evaluate_baseline.py)",
+        help="Output project dir (runs/train/accessibility_finetune is the path the web app loads)",
     )
     parser.add_argument(
         "--name",

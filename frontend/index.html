@@ -37,6 +37,7 @@
       <code id="modelName">Model yükleniyor</code>
       <a class="map-jump" href="#routePrototype">Harita</a>
       <a class="map-jump" href="#municipalReports">Bildirim ve iş emirleri</a>
+      <a class="map-jump" href="#recommendationsPanel">Öneriler</a>
       <span id="currentUser"></span>
       <button id="logoutButton" class="button-secondary" type="button">Çıkış</button>
     </div>
@@ -48,16 +49,17 @@
         <div><span class="section-kicker">BELEDİYE SENARYOSU</span><h2>Bölge seçimi ve bulgu haritası</h2></div>
         <div class="map-actions">
           <button id="selectMapRegion" class="primary-button" type="button" aria-pressed="false">Haritadan alan seç</button>
+          <button id="analyzeRegion" class="primary-button" type="button" hidden disabled>Seçili bölgeyi analiz et</button>
           <button id="clearMapRegion" class="button-secondary" type="button" hidden>Alan seçimini temizle</button>
           <button id="showMyLocation" class="button-secondary" type="button">Konumumu göster</button>
         </div>
       </div>
       <p id="mapStatus" class="report-description">Görsel konumları yükleniyor…</p>
-      <p id="selectedAreaSummary" class="area-summary" role="status">Henüz alan seçilmedi. Haritada bir dikdörtgen çizerek o bölgedeki kareleri filtreleyin.</p>
+      <p id="selectedAreaSummary" class="area-summary" role="status">Henüz alan seçilmedi. Haritada bir dikdörtgen çizerek o bölgedeki kareleri filtreleyin; ardından “Seçili bölgeyi analiz et” düğmesine basın.</p>
       <p class="map-legend"><span><i class="legend-dot high"></i> Onaylı sorun</span><span><i class="legend-dot medium"></i> İncelenecek bulgu</span><span><i class="legend-dot info"></i> Bulgu yok</span><span><i class="legend-dot unknown"></i> Henüz analiz edilmedi</span><span><i class="legend-dot citizen"></i> Vatandaş bildirimi</span></p>
       <div id="routeMap" role="application" aria-label="Düzce ili görsel konumları haritası"></div>
       <p class="map-attribution"><a href="https://www.mapillary.com/">Görsel katkısı © Mapillary</a>; harita © OpenStreetMap contributors.</p>
-      <p class="route-safety-note">Haritada sürükleyerek alan seçin. Genişletilmiş kareler Mapillary'den gelir; model çalıştırılmamış kareler gri gösterilir. Onaylı bulgular doğrulanmış kayıt, bekleyenler model önerisidir. Rota henüz hesaplanmaz; konum düğmesi yalnızca bu tarayıcıda çalışır.</p>
+      <p class="route-safety-note">Haritada sürükleyerek alan seçin. Genişletilmiş kareler Mapillary'den gelir; model çalıştırılmamış kareler gri gösterilir. Alan seçildikten sonra “Seçili bölgeyi analiz et” düğmesi bölgedeki analiz edilmemiş kareleri modelle tarar. Bulguları inceleyip onaylayın; onaylanan bulgu için iş emri oluşturabilirsiniz. Onaylı bulgular doğrulanmış kayıt, bekleyenler model önerisidir. Rota henüz hesaplanmaz; konum düğmesi yalnızca bu tarayıcıda çalışır.</p>
       <section id="areaAnalysis" class="area-analysis" hidden aria-live="polite">
         <div class="panel-heading">
           <div><span class="section-kicker">SEÇİLEN ALAN</span><h3>Bulguların dağılımı</h3></div>
@@ -137,10 +139,10 @@
         <div class="filter-group confidence-filter">
           <div class="range-row">
             <label for="confidence">Minimum güven</label>
-            <output id="confidenceValue">0.25</output>
+            <output id="confidenceValue">0.10</output>
           </div>
-          <input id="confidence" type="range" min="0.10" max="0.90" value="0.25" step="0.05">
-          <div class="range-scale"><span>0.10</span><span>0.90</span></div>
+          <input id="confidence" type="range" min="0.05" max="0.90" value="0.10" step="0.05">
+          <div class="range-scale"><span>0.05</span><span>0.90</span></div>
         </div>
 
         <div class="class-breakdown">
@@ -155,14 +157,9 @@
 
         <div class="run-inference">
           <h3>Model çıkarımı</h3>
-          <label for="inferenceModel">Çalıştırılacak model</label>
-          <select id="inferenceModel">
-            <option value="fine_tuned">İnce ayarlı (best.pt)</option>
-            <option value="baseline">Baseline (yolov8n.pt)</option>
-          </select>
           <button id="runInference" class="primary-button" type="button">Bu karede çıkarım yap</button>
           <button id="resetInference" class="button-secondary" type="button" disabled>Önceki sonuçları göster</button>
-          <p>Çıkarım sonucu ayrı saklanır; kaynak etiket dosyaları değiştirilmez.</p>
+          <p>İnce ayarlı YOLO modeli (<code>best.pt</code>) çalıştırılır. 0.10 eşiği daha fazla aday gösterebilir, hatalı bulguları da artırabilir. Kareyi seçmek modeli çalıştırmaz; analiz için bu düğmeye basın. Her bulguyu sahada doğrulayın.</p>
         </div>
       </aside>
 
@@ -180,7 +177,6 @@
         <div id="canvasWrap" class="canvas-wrap">
           <div class="image-stage">
             <img id="streetImage" alt="İncelenecek sokak görseli">
-            <img id="explainOverlay" alt="Seçili tespit için Grad-CAM ısı haritası" hidden>
             <canvas id="boxCanvas"></canvas>
           </div>
           <div id="emptyCanvas" class="empty-canvas" hidden>Bu karede seçili filtrelere uyan tespit yok.</div>
@@ -213,12 +209,25 @@
             </select>
             <p id="reviewControlHint" class="report-description" role="status">İşlem yapmak için sağdaki tespit listesinden bir bulgu seçin.</p>
             <div class="review-actions">
-              <button class="status-button approve" data-status="approved" type="button" disabled>Onayla <kbd>A</kbd></button>
-              <button class="status-button danger" data-status="false_positive" type="button" disabled>Hatalı tespit <kbd>F</kbd></button>
-              <button class="status-button button-secondary" data-status="pending" type="button" disabled>Beklet <kbd>P</kbd></button>
+              <button class="status-button approve" data-status="approved" type="button" disabled>Onayla</button>
+              <button class="status-button danger" data-status="false_positive" type="button" disabled>Hatalı tespit</button>
+              <button class="status-button button-secondary" data-status="pending" type="button" disabled>Beklet</button>
             </div>
-            <button id="explainButton" class="button-secondary explain-button" type="button" disabled>Seçili tespit için Grad-CAM</button>
-            <p class="report-description">Isı haritası model aktivasyonunu gösterir; tespitin doğru olduğunun kanıtı değildir.</p>
+            <p id="reviewActionResult" class="report-description" role="status" aria-live="polite"></p>
+            <div id="findingWorkOrder" class="finding-work-order" hidden>
+              <h3>İş emri</h3>
+              <p id="findingWorkOrderHint" class="report-description" role="status"></p>
+              <form id="findingWorkOrderForm" hidden>
+                <label for="findingDepartment">Sorumlu birim</label>
+                <select id="findingDepartment" name="department" required>
+                  <option value="Fen İşleri">Fen İşleri</option>
+                  <option value="Ulaşım">Ulaşım</option>
+                  <option value="Park ve Bahçeler">Park ve Bahçeler</option>
+                </select>
+                <button class="primary-button" type="submit">İş emri oluştur</button>
+              </form>
+              <p id="findingWorkOrderResult" class="report-description" role="status" aria-live="polite"></p>
+            </div>
           </div>
         </section>
 
@@ -230,9 +239,11 @@
           <div id="reviewProgress" class="review-progress"></div>
           <div id="falsePositiveSummary" class="reason-summary"></div>
           <div class="model-comparison">
-            <h3>Model karşılaştırması · held-out değerlendirme</h3>
-            <div id="modelComparison" class="model-comparison-grid"></div>
-            <p class="report-description">Bu metrikler kayıtlı değerlendirme sonuçlarıdır; eşik kaydırıcısı bunları yeniden hesaplamaz.</p>
+            <details>
+              <summary>Model değerlendirme ölçümleri</summary>
+              <div id="modelComparison" class="model-comparison-grid"></div>
+              <p class="report-description">Kayıtlı ölçümlerdir; güven eşiği değişince yeniden hesaplanmaz.</p>
+            </details>
           </div>
         </section>
 
@@ -256,7 +267,7 @@
         <div><span class="section-kicker">SAHA GERİ BİLDİRİMİ</span><h2>Vatandaş bildirimleri ve iş emirleri</h2></div>
         <a href="/citizen-report.html" target="_blank" rel="noopener">Vatandaş bildirim formunu aç</a>
       </div>
-      <p class="report-description">Bu iş akışı Düzce ili içindir. Bildirim ve fotoğrafları yalnızca giriş yapmış belediye kullanıcıları görür. İş emri oluşturma adımları: <strong>Yeni bildirimi incelemeye al → sorumlu birimi seç → iş emri oluştur → durumu ve saha notunu güncelle.</strong> Oluşturma ve güncelleme için yönetici veya incelemeci rolü gerekir.</p>
+      <p class="report-description">Bu iş akışı Düzce ili içindir. Model bulgularını kare incelemesinde onayladıktan sonra aynı panelden iş emri oluşturabilirsiniz; vatandaş bildirimleri de burada incelenir. Bildirim ve fotoğrafları yalnızca giriş yapmış belediye kullanıcıları görür. Yeni bildirimi inceleyip önerilen birimi kontrol et; ardından tek düğmeyle iş emri oluştur. Başlık otomatik hazırlanır; birimi değiştirebilirsin. Oluşturma ve güncelleme için yönetici veya incelemeci rolü gerekir.</p>
       <div class="workflow-grid">
         <section>
           <h3>Vatandaş bildirimleri</h3>
@@ -269,25 +280,60 @@
       </div>
     </section>
 
-    <section id="userAdmin" class="user-admin panel" hidden>
+    <section id="recommendationsPanel" class="recommendations-panel panel" aria-labelledby="recommendationsHeading">
       <div class="panel-heading">
-        <div><span class="section-kicker">YÖNETİCİ</span><h2>Kullanıcı ve rol yönetimi</h2></div>
+        <div><span class="section-kicker">SAHA KARAR DESTEĞİ</span><h2 id="recommendationsHeading">Yapılacaklar ve öneriler</h2></div>
       </div>
-      <form id="userCreateForm" class="user-create-form">
-        <label for="newUsername">Kullanıcı adı</label>
-        <input id="newUsername" name="username" minlength="3" maxlength="64" required>
-        <label for="newPassword">Geçici parola (en az 12 karakter)</label>
-        <input id="newPassword" name="password" type="password" minlength="12" autocomplete="new-password" required>
-        <label for="newRole">Rol</label>
-        <select id="newRole" name="role">
-          <option value="reviewer">İncelemeci</option>
-          <option value="viewer">Salt okunur</option>
-          <option value="admin">Yönetici</option>
-        </select>
-        <button class="primary-button" type="submit">Kullanıcı oluştur</button>
-      </form>
-      <p id="userAdminMessage" class="auth-message" role="status"></p>
-      <div id="userList" class="user-list"></div>
+      <p class="report-description">Bu genel kontrol listesi otomatik iş emri veya teknik karar üretmez. Model bulgularını ve vatandaş bildirimlerini önce yetkili personel doğrulamalıdır.</p>
+      <div class="recommendation-grid">
+        <article class="recommendation-card">
+          <h3>Her bulguda önce doğrula</h3>
+          <ol>
+            <li>Görselin konumunu ve içeriğini kontrol et.</li>
+            <li>Sorunun gerçekten var olup olmadığını incele.</li>
+            <li>Emin değilsen bulguyu beklet ve saha kontrolü iste.</li>
+          </ol>
+        </article>
+        <article class="recommendation-card">
+          <h3>Rampa eksikliği</h3>
+          <p>Geçiş noktasını yerinde incelet. Erişilebilir ve kesintisiz bir geçiş için teknik birimden çözüm değerlendirmesi iste.</p>
+        </article>
+        <article class="recommendation-card">
+          <h3>Geçiş engeli veya bozuk yüzey</h3>
+          <p>Engelin türünü, konumunu ve geçişe etkisini not et. Doğrulandıysa sorumlu birime iş emri ver ve tamamlanınca sonucu kontrol et.</p>
+        </article>
+        <article class="recommendation-card">
+          <h3>Erişilebilir rampa tespiti</h3>
+          <p>Rampanın kullanılabilirliğini ve geçiş yolunun devamını kontrol et. Tek bir olumlu bulgu, güzergâhın tamamının erişilebilir olduğunu göstermez.</p>
+        </article>
+        <article class="recommendation-card">
+          <h3>Vatandaş bildirimi</h3>
+          <p>Konum ve açıklamayı incele, gerekirse fotoğrafla doğrula. Uygunsa sorumlu birime iş emri oluştur; durumu ve saha notunu güncel tut.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="userAdmin" class="user-admin panel" hidden>
+      <details>
+        <summary class="panel-heading">
+          <div><span class="section-kicker">YÖNETİCİ</span><h2>Kullanıcı ve rol yönetimi</h2></div>
+        </summary>
+        <form id="userCreateForm" class="user-create-form">
+          <label for="newUsername">Kullanıcı adı</label>
+          <input id="newUsername" name="username" minlength="3" maxlength="64" required>
+          <label for="newPassword">Geçici parola (en az 12 karakter)</label>
+          <input id="newPassword" name="password" type="password" minlength="12" autocomplete="new-password" required>
+          <label for="newRole">Rol</label>
+          <select id="newRole" name="role">
+            <option value="reviewer">İncelemeci</option>
+            <option value="viewer">Salt okunur</option>
+            <option value="admin">Yönetici</option>
+          </select>
+          <button class="primary-button" type="submit">Kullanıcı oluştur</button>
+        </form>
+        <p id="userAdminMessage" class="auth-message" role="status"></p>
+        <div id="userList" class="user-list"></div>
+      </details>
     </section>
   </main>
 

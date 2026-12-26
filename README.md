@@ -9,12 +9,24 @@ Düzce sokak görsellerinden kaldırımla ilgili dört sınıfı tespit eden YOL
 
 ## Veri durumu
 
-- Mapillary sorgusunda 150 meta veri girdisi oluşur; mevcut bounding box içinde benzersiz olarak 65 görsel indirildi.
-- Temel held-out kümede 16 görsel etiketli; yeni indirilen 49 görsel henüz insan/etiket doğrulaması bekliyor.
-- `data/external_raw` içinde 290 görsel ve 509 nesne kutusu vardır.
-- `data/excluded_highway_images` içindeki 53 görsel bilinçli olarak boş negatif örneklerdir.
+- `data/ground_truth_150`: yalnızca Düzce'ye ait 68 başlangıç kaydı. Bunlardan 22
+  görsel etiketli toplam 63 kutu içerir (`obstacle` 33, `missing_ramp` 16,
+  `surface_problem` 11, `curb_ramp` 3); 46 görsel bilinçli boş negatif örnektir.
+  68 kaydın 60'ının GPS koordinatı vardır. Eski 79 Sakarya kaydı (görseller,
+  etiketler, metadata ve tespitler) `data/legacy_sakarya/` altında arşivlendi;
+  uygulama bu kayıtları yüklemez ve göstermez.
+- `data/external_finetune_yolo`: 290 açık kaynak görsel (247 eğitim, 43 doğrulama;
+  Roboflow Universe, CC BY 4.0) ile ince ayar yapılmıştır.
+- `data/expanded_coverage`: öncelikli kamu erişim noktalarına 150 m yakınındaki
+  **254 Mapillary karesi**. Sağlık tesisi yakını 109, park yakını 56, kamu hizmeti
+  yakını 45, toplu taşıma durağı yakını 44 kare; Düzce Merkez 50, Akçakoca 44,
+  Cumayeri 50, Çilimli 10, Gümüşova 50, Kaynaşlı 50 (Gölyaka ve Yığılca'da Mapillary
+  kapsamı yok). Bu kareler henüz etiketlenmedi; panelde gri "analiz edilmedi" görünür.
+- Önceki rastgele yol örneklemesinden kalan 343 kayıt
+  `data/expanded_coverage/legacy_random_metadata.json` arşivine taşındı; görsel
+  dosyaları silinmedi, arayüzde gösterilmez.
 - Uygulama API'si, haritası ve yeni görüntü toplama aracı yalnızca Düzce kapsamındadır.
-  Eski Sakarya kayıtları dosyalardan silinmez; Düzce arayüzünde gösterilmez.
+- `results/label_validation.json` yalnızca Düzce etiketlerinin doğrulama çıktısını içerir.
 
 ## Komutlar
 
@@ -22,19 +34,11 @@ Düzce sokak görsellerinden kaldırımla ilgili dört sınıfı tespit eden YOL
 venv\Scripts\python.exe scripts\validate_labels.py
 venv\Scripts\python.exe scripts\train_finetune.py --prepare-only
 venv\Scripts\python.exe scripts\train_finetune.py --epochs 50 --batch 16
-venv\Scripts\python.exe scripts\evaluate_baseline.py
 venv\Scripts\python.exe scripts\generate_map.py
 venv\Scripts\python.exe -m pytest tests
 ```
 
 `results/map.html` dosyasını tarayıcıda açarak örnek noktaları görüntüleyebilirsiniz.
-
-## Belediye inceleme arayüzü
-
-```powershell
-venv\Scripts\python.exe scripts\export_detections.py
-venv\Scripts\python.exe -m streamlit run app\app.py
-```
 
 ### Düzce ilçelerinde ek görüntü toplama
 
@@ -45,16 +49,26 @@ Mapillary erişim belirtecini proje kökündeki `.env` dosyasına
 venv\Scripts\python.exe scripts\fetch_expanded_coverage.py --per-district 20
 ```
 
-Komut Nominatim'den Düzce'nin sekiz ilçe sınırını alır, Mapillary'nin küçük alan
-sorgusu limitine uymak için ilçeleri hücrelere böler ve ilçe başına en fazla 20 örnek
-indirir. Hedef, önceki indirmeleri de içerir; yeniden çalıştırma mevcut veriyi
-korur. Görseller ve önbellek `data/expanded_coverage/` altında tutulur; bu
-veriler etiketli eğitim kümesine veya mevcut `detections.json` dosyasına
-eklenmez. Yeni kareler panelde gri görünür ve yalnızca yetkili kullanıcı kareyi
-açıp model çıkarımını başlattığında analiz edilmiş sayılır. Model bulguları
-saha doğrulaması gerektirir. Görsel kaynağı Mapillary katkıcılarıdır.
+Komut Nominatim'den Düzce'nin sekiz ilçe sınırını, OpenStreetMap'ten toplu taşıma
+duraklarını, sağlık tesislerini (hastane, klinik, doktor, dişçi, eczane), kamu
+hizmeti binalarını (belediye, toplum merkezi, kütüphane, postane, kamu ofisi) ve
+parkları alır; ayrıca en az üç uygun vatandaş bildiriminin bulunduğu yaklaşık 500
+metrelik hücreleri önceliklendirir. Bu hücreler yalnızca yerelde hesaplanır; tekil
+bildirim koordinatları dış servislere gönderilmez. Her öncelik noktasının 150 m
+yakınındaki küçük Mapillary alanlarından ilçe başına hedefe kadar örnekler.
+Mapillary'nin `on_foot` alanı Düzce'de neredeyse tamamen `false` olduğundan yaya
+çekimi varsa öne alınır, yoksa araç çekimi de kabul edilir. Yeniden çalıştırma daha
+önce aynı öncelik kategorilerinde alınmış örnekleri korur. Görseller ve önbellek
+`data/expanded_coverage/` altında tutulur; bu veriler etiketli eğitim kümesine veya
+mevcut `detections.json` dosyasına eklenmez. Yeni kareler panelde gri görünür ve
+yalnızca yetkili kullanıcı kareyi açıp model çıkarımını başlattığında analiz edilmiş
+sayılır. Model bulguları saha doğrulaması gerektirir. Görsel kaynağı Mapillary
+katkıcılarıdır. Eski rastgele örneklem kayıtları
+`legacy_random_metadata.json` arşivindedir; arayüzde gösterilmez.
+Nominatim/Overpass istekleri Mapillary erişim belirteci olmadan ayrı bir oturumla
+gönderilir.
 
-## Ayrıştırılmış API + HTML/JS inceleme paneli
+## Ana uygulama: FastAPI + HTML/JavaScript inceleme paneli
 
 ```powershell
 venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -74,29 +88,37 @@ Erişilebilirlik etkisi sınıfa göre `missing_ramp`/`obstacle` için `high`,
 bulguları içerir. Güven eşiği rapora alınan bulguları belirler; düşük güven,
 bulgunun fiziksel etki sınıfını düşürmez.
 
-Panelde seçili kare için baseline veya ince ayarlı model çıkarımı başlatılabilir.
+Panelde seçili kare için yalnızca ince ayarlı YOLO modeli (`best.pt`) çalıştırılır.
 Bu sonuçlar `results/inference_results.json` içinde ayrı tutulur; kaynak
 `detections.json` ve etiketler değiştirilmez. Aynı karedeki çıkarım kaldırılarak
 önceki kayıtlı sonuçlara dönülebilir. Kaydedilmiş bulgusu olmayan ve çıkarım
 yapılmamış kareler haritada **analiz edilmedi** olarak gösterilir. Çıkarım
 sonucunun boş olması o konumda erişilebilirlik sorunu olmadığını kanıtlamaz.
+
+Haritadan alan seçildiğinde **Seçili bölgeyi analiz et** düğmesi görünür. Düğme,
+seçilen dikdörtgenin içindeki **analiz edilmemiş** GPS karelerini 25'lik paketler
+hâlinde `/api/infer/region` adresine gönderir; ilerleme üst bildirim alanında canlı
+gösterilir. Daha önce analiz edilmiş kareler tekrar işlenmez ve kaynak etiketler
+değiştirilmez. Toplu analiz bittikten sonra bulgular tek tek incelenir; analizi
+çalıştırmak bulguyu otomatik onaylamaz.
+
 İnceleme düğmeleri, kullanıcı bir tespit kartını seçene ve rolü admin/reviewer
 oluncaya kadar pasiftir. Modelin kayıtlı değerlendirme recall değerleri düşük
 olduğundan saha doğrulaması ve vatandaş bildirimi yolu önemlidir.
 
-İnceleme kısayolları: `←` / `→` kare değiştirme, `A` onaylama, `F` hatalı tespit,
-`P` beklemeye alma. Hatalı tespit için yanlış sınıf, kutu konumu, arka plan/gölge
-veya diğer nedenlerinden biri seçilmelidir. Doğrulama özeti güven eşiğine göre
+İnceleme kısayolları `←` / `→` ile kare değiştirmedir; alan çizimi sırasında
+`Escape` seçimi iptal eder. Bulgu durumları ekrandaki düğmelerden seçilir.
+Hatalı tespit için yanlış sınıf, kutu konumu, arka plan/gölge veya diğer
+nedenlerinden biri seçilmelidir. Doğrulama özeti güven eşiğine göre
 sınıf başına onay, hatalı tespit ve bekleyen kayıtları; neden özetini de gösterir.
-Model karşılaştırması `results/baseline_metrics.json` ve
-`results/fine_tune_metrics.json` içindeki kayıtlı değerlendirme metriklerini
-gösterir; bu değerler güven eşiği değiştirilince yeniden hesaplanmaz.
+Kayıtlı model değerlendirme ölçümleri `results/fine_tune_metrics.json`
+dosyasındadır ve güven eşiği değiştirilince yeniden hesaplanmaz.
 
-### Belediye kullanım senaryosu: haritadan alan seçme
+### Belediye kullanım senaryosu: haritadan alan seçme, analiz ve iş emri
 
 1. Girişten sonra ilk olarak harita açılır; görünüm Düzce ilinin tamamını kapsar.
    Noktaların renkleri onaylı sorunları, inceleme bekleyen bulguları ve açık
-   sorunu olmayan kareleri ayırır. Sakarya verileri bu uygulamada gösterilmez.
+   sorunu olmayan kareleri ayırır. Veri kümesi yalnızca Düzce kayıtlarından oluşur.
 2. **Haritadan alan seç** düğmesini açıp haritada dikdörtgen bir alan çizer.
    Uygulama yalnızca bu alanın GPS koordinatı bulunan karelerini ve tespitlerini
    gösterir; üst özet, doğrulama özeti, onaylı iyileştirme raporu ve CSV/JSON
@@ -104,17 +126,27 @@ gösterir; bu değerler güven eşiği değiştirilince yeniden hesaplanmaz.
    sınıf başına toplam, onaylı, bekleyen ve hatalı bulguların dökümü görünür.
    Haritadaki mevcut noktalar seçim için şart değildir; nokta olmayan alan da
    seçilir ve uygulama o alan için henüz kayıtlı veri olmadığını söyler.
-3. Bir harita noktasına tıklayarak sokak karesini ve model tespitlerini inceler.
-   Yetkili incelemeci bulguyu onaylayabilir, hatalı olarak işaretleyebilir veya
-   bekletebilir. Hatalı tespitler sorun sayımına ve onaylı rapora dahil edilmez;
-   henüz onaylanmayan model bulguları ekranda inceleme bekliyor olarak belirtilir.
-4. **Alan seçimini temizle** tüm veri kümesine geri döner.
+3. Alan seçildikten sonra **Seçili bölgeyi analiz et** düğmesine basılır. Düğme,
+   alandaki analiz edilmemiş kare sayısını gösterir ve yalnızca admin/reviewer
+   rolüne açıktır. Analiz paketler hâlinde ilerler; bittiğinde ilk bulgulu kare
+   açılır, harita noktaları, özetler ve raporlar güncellenir.
+4. Bir harita noktasına tıklayarak veya önceki/sonraki düğmeleriyle sokak karesini
+   ve model tespitlerini inceler. Yetkili incelemeci bulguyu onaylayabilir, hatalı
+   olarak işaretleyebilir veya bekletebilir. Hatalı tespitler sorun sayımına ve
+   onaylı rapora dahil edilmez; henüz onaylanmayan model bulguları ekranda inceleme
+   bekliyor olarak belirtilir.
+5. Onaylanan bir sorun bulgusu (rampa dışındaki sınıflar) seçildiğinde sağ panelde
+   **İş emri** bölümü açılır; sorumlu birim seçilip **İş emri oluştur** düğmesine
+   basılır. İş emri, bulgunun karesi, sınıfı ve koordinatıyla birlikte iş emri
+   listesine eklenir; aynı bulgu için ikinci iş emri oluşturulamaz. `curb_ramp`
+   bilgi sınıfı olduğu için iş emri oluşturmaz.
+6. **Alan seçimini temizle** tüm veri kümesine geri döner.
 
-Örnek sunum akışı: giriş yap → haritada alan seç → onaylı ve bekleyen sorun
-sayılarını açıkla → bir noktayı açıp kutu tespitlerini göster → onaylı bulguların
-CSV raporunu indir. Harita alanı dikdörtgendir; gerçek yaya rotası üretmez.
-GPS verisi olmayan kareler alan filtresine dahil edilmez. Veri, doğrulanmış
-belediye envanteri değil prototip veri kümesidir.
+Örnek sunum akışı: giriş yap → haritada alan seç → **Seçili bölgeyi analiz et** →
+çıkan bulguları incele ve onayla → onaylanan bulgu için iş emri oluştur → onaylı
+bulguların CSV raporunu indir. Harita alanı dikdörtgendir; gerçek yaya rotası
+üretmez. GPS verisi olmayan kareler alan filtresine dahil edilmez. Veri,
+doğrulanmış belediye envanteri değil prototip veri kümesidir.
 
 ### Vatandaş bildirimleri ve belediye iş emirleri
 
@@ -133,6 +165,12 @@ belediye envanteri değil prototip veri kümesidir.
 - İş emri **Atandı**, **Çalışma sürüyor** veya **Tamamlandı** durumuna alınabilir;
   birim değişiklikleri ve çözüm/saha notu güncellenir, değişiklik olayları SQLite'ta
   kaydedilir. Vatandaş bildirim noktaları belediye haritasında mavi gösterilir.
+- Model bulgusundan açılan iş emirleri de aynı listede görünür: kaynak türü
+  `finding`, ilgili tespit, görsel ve sınıf bilgisi, koordinat ve **Kareyi incele**
+  bağlantısı taşır. Başlık sınıfa göre otomatik belirlenir (ör. `obstacle` için
+  "Kaldırım geçiş engeli saha incelemesi"); birim, durum ve saha notu vatandaş
+  bildirimi iş emirleriyle aynı karttan güncellenir. Eski veritabanları sunucu
+  açılışında otomatik yeni şemaya taşınır.
 - Fotoğraflar 180 gün sonra otomatik silinir; bildirim, konum ve varsa iş emri
   kalır. Temizlik sunucu başlarken ve bildirimler okunup eklenirken çalışır.
   `CITIZEN_PHOTO_RETENTION_DAYS` ile fotoğraf süresi değiştirilebilir.
@@ -175,14 +213,10 @@ Kodun anlatımında başlangıç noktaları:
 - `tests/test_backend.py`: alan seçiminin GPS'e göre kayıtları daralttığını ve
   geçersiz koordinat sınırlarının reddedildiğini doğrulayan testler.
 
-### Grad-CAM ve yerel roller
+### Yerel roller
 
 Harita altlığı OpenStreetMap tarafından sağlanır. Kullanıcı isterse tarayıcı
 konum izniyle yalnızca kendi konumunu haritada gösterebilir.
-
-Seçili tespit için Grad-CAM ısı haritası isteğe bağlı olarak açılabilir. Bu,
-modelin ilgili sınıf için aktivasyonunu görselleştirir; açıklama, tespitin doğru
-olduğunu kanıtlamaz.
 
 Panel kullanıcıları SQLite içinde `admin`, `reviewer` veya `viewer` rolüyle
 tutulur. İlk yönetici hesabını yerel terminalde parola istemiyle oluşturun:
@@ -192,7 +226,7 @@ tutulur. İlk yönetici hesabını yerel terminalde parola istemiyle oluşturun:
 ```
 
 Yöneticiler panelden kullanıcı oluşturabilir, rol atayabilir ve hesapları
-devre dışı bırakabilir. Reviewer bulguları inceleyip çıkarım/XAI çalıştırabilir;
+devre dışı bırakabilir. Reviewer bulguları inceleyip çıkarım çalıştırabilir;
 viewer yalnızca okuma ve dışa aktarma yapabilir. Parolalar PBKDF2 ile hashlenir,
 oturum çerezleri HTTP-only ve SameSite=Strict olarak saklanır. TLS arkasındaki
 kurulumlarda `AUTH_COOKIE_SECURE=1` ayarlayın.

@@ -30,14 +30,12 @@ EXPANDED_IMAGE_DIR = ROOT / "data" / "expanded_coverage" / "images"
 DETECTION_PATH = ROOT / "results" / "detections.json"
 STATUS_PATH = ROOT / "results" / "review_status.json"
 INFERENCE_RESULTS_PATH = ROOT / "results" / "inference_results.json"
-BASELINE_METRICS_PATH = ROOT / "results" / "baseline_metrics.json"
 FINE_TUNE_METRICS_PATH = ROOT / "results" / "fine_tune_metrics.json"
 IMAGE_METADATA_PATH = ROOT / "data" / "ground_truth_150" / "metadata.json"
 EXPANDED_METADATA_PATH = ROOT / "data" / "expanded_coverage" / "metadata.json"
 AUTH_DB_PATH = ROOT / "results" / "accessibility_users.sqlite3"
 CITIZEN_PHOTO_DIR = ROOT / "data" / "citizen_reports" / "photos"
 MODEL_PATH = ROOT / "runs" / "train" / "accessibility_finetune" / "weights" / "best.pt"
-BASE_MODEL_PATH = ROOT / "yolov8n.pt"
 FRONTEND_DIR = ROOT / "frontend"
 
 CLASS_NAMES = {
@@ -71,6 +69,13 @@ CITIZEN_REPORT_CATEGORIES = {
 }
 WORK_ORDER_DEPARTMENTS = {"Fen İşleri", "Ulaşım", "Park ve Bahçeler"}
 WORK_ORDER_STATUSES = {"assigned", "in_progress", "completed"}
+WORK_ORDER_DEFAULT_TITLES = {
+    "missing_ramp": "Rampa erişilebilirliği saha incelemesi",
+    "obstacle": "Kaldırım geçiş engeli saha incelemesi",
+    "surface_problem": "Kaldırım yüzeyi saha incelemesi",
+    "inaccessible_facility": "Tesis veya durak erişilebilirliği incelemesi",
+    "other": "Erişilebilirlik sorunu saha incelemesi",
+}
 CITIZEN_PHOTO_RETENTION_DAYS = int(os.getenv("CITIZEN_PHOTO_RETENTION_DAYS", "180"))
 CITIZEN_REPORTS_PER_HOUR = int(os.getenv("CITIZEN_REPORTS_PER_HOUR", "3"))
 HTTPS_ONLY = os.getenv("HTTPS_ONLY", "").lower() in {"1", "true", "yes"}
@@ -159,7 +164,7 @@ class CitizenReportStatusRequest(BaseModel):
 
 class WorkOrderCreateRequest(BaseModel):
     department: Literal["Fen İşleri", "Ulaşım", "Park ve Bahçeler"]
-    title: str = Field(min_length=4, max_length=160)
+    title: str | None = Field(default=None, min_length=4, max_length=160)
 
 
 class WorkOrderUpdateRequest(BaseModel):
@@ -203,7 +208,15 @@ def init_auth_db():
             );
             CREATE TABLE IF NOT EXISTS work_orders (
                 id TEXT PRIMARY KEY,
-                report_id TEXT NOT NULL UNIQUE REFERENCES citizen_reports(id),
+                source_type TEXT NOT NULL DEFAULT 'citizen_report' CHECK (
+                    source_type IN ('citizen_report', 'finding')
+                ),
+                report_id TEXT UNIQUE REFERENCES citizen_reports(id),
+                detection_id TEXT UNIQUE,
+                image TEXT NOT NULL DEFAULT '',
+                class_name TEXT NOT NULL DEFAULT '',
+                latitude REAL,
+                longitude REAL,
                 title TEXT NOT NULL,
                 department TEXT NOT NULL,
                 status TEXT NOT NULL CHECK (
@@ -235,6 +248,54 @@ def init_auth_db():
             connection.execute(
                 "ALTER TABLE citizen_reports ADD COLUMN photo_deleted_at INTEGER"
             )
+        order_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(work_orders)")
+        }
+        if "source_type" not in order_columns:
+            connection.execute("PRAGMA foreign_keys = OFF")
+            connection.executescript(
+                """
+                BEGIN;
+                CREATE TABLE work_orders_new (
+                    id TEXT PRIMARY KEY,
+                    source_type TEXT NOT NULL DEFAULT 'citizen_report' CHECK (
+                        source_type IN ('citizen_report', 'finding')
+                    ),
+                    report_id TEXT UNIQUE REFERENCES citizen_reports(id),
+                    detection_id TEXT UNIQUE,
+                    image TEXT NOT NULL DEFAULT '',
+                    class_name TEXT NOT NULL DEFAULT '',
+                    latitude REAL,
+                    longitude REAL,
+                    title TEXT NOT NULL,
+                    department TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (
+                        status IN ('assigned', 'in_progress', 'completed')
+                    ),
+                    resolution_note TEXT NOT NULL DEFAULT '',
+                    created_by INTEGER NOT NULL REFERENCES users(id),
+                    updated_by INTEGER NOT NULL REFERENCES users(id),
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                INSERT INTO work_orders_new (
+                    id, source_type, report_id, detection_id, image, class_name,
+                    latitude, longitude, title, department, status, resolution_note,
+                    created_by, updated_by, created_at, updated_at
+                )
+                SELECT
+                    orders.id, 'citizen_report', orders.report_id, NULL, '', '',
+                    reports.latitude, reports.longitude, orders.title, orders.department,
+                    orders.status, orders.resolution_note, orders.created_by,
+                    orders.updated_by, orders.created_at, orders.updated_at
+                FROM work_orders AS orders
+                LEFT JOIN citizen_reports AS reports ON reports.id = orders.report_id;
+                DROP TABLE work_orders;
+                ALTER TABLE work_orders_new RENAME TO work_orders;
+                COMMIT;
+                """
+            )
+            connection.execute("PRAGMA foreign_keys = ON")
 
 
 def reserve_citizen_report_slot(client_host, now=None):
@@ -389,20 +450,24 @@ def work_order_rows():
             """
             SELECT
                 orders.id,
+                orders.source_type,
                 orders.report_id,
+                orders.detection_id,
+                orders.image,
+                orders.class_name,
                 orders.title,
                 orders.department,
                 orders.status,
                 orders.resolution_note,
+                COALESCE(orders.latitude, reports.latitude) AS latitude,
+                COALESCE(orders.longitude, reports.longitude) AS longitude,
                 orders.created_at,
                 orders.updated_at,
                 reports.category AS report_category,
                 reports.description AS report_description,
-                reports.latitude,
-                reports.longitude,
-                reports.photo_name
+                reports.photo_name AS report_photo_name
             FROM work_orders AS orders
-            JOIN citizen_reports AS reports ON reports.id = orders.report_id
+            LEFT JOIN citizen_reports AS reports ON reports.id = orders.report_id
             ORDER BY
                 CASE orders.status
                     WHEN 'assigned' THEN 0
@@ -561,6 +626,34 @@ def enrich_detection(detection, statuses):
     }
 
 
+def filter_detections(
+    detections,
+    statuses,
+    class_name,
+    confidence,
+    review_status,
+    accessibility_impact,
+):
+    filtered = []
+    for detection in detections:
+        if detection["confidence"] < confidence:
+            continue
+        if class_name != "Tümü" and detection["class_name"] != class_name:
+            continue
+        if (
+            accessibility_impact != "all"
+            and ACCESSIBILITY_IMPACTS[detection["class_id"]] != accessibility_impact
+        ):
+            continue
+        if (
+            review_status != "all"
+            and review_data(statuses, detection["id"])["review_status"] != review_status
+        ):
+            continue
+        filtered.append(enrich_detection(detection, statuses))
+    return filtered
+
+
 def build_report_rows(
     records,
     statuses,
@@ -573,9 +666,7 @@ def build_report_rows(
     rows = []
     for record in records:
         image_name = Path(record["image"]).name
-        city = record.get("city") or (
-            "Sakarya" if Path(record["image"]).stem.startswith("sakarya_") else "Düzce"
-        )
+        city = record.get("city") or "Düzce"
         for detection in record["detections"]:
             state = review_data(statuses, detection["id"])
             impact = ACCESSIBILITY_IMPACTS[detection["class_id"]]
@@ -594,9 +685,7 @@ def build_report_rows(
                 with Image.open(ROOT / record["image"]) as image:
                     image_width, image_height = image.size
             x1, y1, x2, y2 = detection["bbox"]
-            model_version = detection.get("model_version")
-            if not model_version:
-                model_version = MODEL_PATH.name if MODEL_PATH.exists() else BASE_MODEL_PATH.name
+            model_version = detection.get("model_version") or MODEL_PATH.name
             rows.append({
                 "record_id": f"DET-{len(rows) + 1:04d}",
                 "city": city,
@@ -678,6 +767,8 @@ def load_records():
     for image_path in sorted(IMAGE_DIR.iterdir()):
         if image_path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".bmp", ".webp"}:
             continue
+        if image_path.stem.lower().startswith("sakarya_"):
+            continue
         detections = []
         label_path = LABEL_DIR / f"{image_path.stem}.txt"
         if label_path.exists():
@@ -705,7 +796,7 @@ def load_records():
                 })
         records.append({
             "image": str(image_path.relative_to(ROOT).as_posix()),
-            "city": "Sakarya" if image_path.stem.startswith("sakarya_") else "Düzce",
+            "city": "Düzce",
             "detections": detections,
         })
 
@@ -751,20 +842,20 @@ def load_geo_points():
                 (ROOT / image_path).resolve().relative_to(image_root)
             except ValueError:
                 continue
-            output.append({
+            point = {
                 "image": image_path,
                 "city": "Düzce",
                 "district": item.get("district", ""),
                 "latitude": latitude,
                 "longitude": longitude,
-            })
+            }
+            if item.get("sampling_category"):
+                point["sampling_category"] = item["sampling_category"]
+            output.append(point)
     return output
 
 
-def records_in_map_bounds(records, bounds):
-    if bounds is None:
-        return records
-
+def parse_map_bounds(bounds):
     try:
         coordinates = [float(value) for value in bounds.split(",")]
     except (AttributeError, ValueError):
@@ -778,7 +869,14 @@ def records_in_map_bounds(records, bounds):
         or not (-90 <= south < north <= 90)
     ):
         raise HTTPException(status_code=422, detail="Harita alanı koordinat aralığı geçersiz")
+    return west, south, east, north
 
+
+def records_in_map_bounds(records, bounds):
+    if bounds is None:
+        return records
+
+    west, south, east, north = parse_map_bounds(bounds)
     points_by_image = {point["image"]: point for point in load_geo_points()}
     return [
         record
@@ -1022,13 +1120,18 @@ def create_work_order(
         with sqlite3.connect(AUTH_DB_PATH) as connection:
             connection.row_factory = sqlite3.Row
             report = connection.execute(
-                "SELECT status FROM citizen_reports WHERE id = ?",
+                "SELECT status, category FROM citizen_reports WHERE id = ?",
                 (report_id,),
             ).fetchone()
             if report is None:
                 raise HTTPException(status_code=404, detail="Vatandaş bildirimi bulunamadı")
-            if report["status"] != "under_review":
-                raise HTTPException(status_code=409, detail="İş emri için bildirim önce incelemeye alınmalıdır")
+            if report["status"] not in {"new", "under_review"}:
+                raise HTTPException(status_code=409, detail="Bu bildirim için iş emri oluşturulamaz")
+            title = (
+                payload.title.strip()
+                if payload.title and payload.title.strip()
+                else WORK_ORDER_DEFAULT_TITLES[report["category"]]
+            )
             connection.execute(
                 """
                 INSERT INTO work_orders (
@@ -1039,7 +1142,7 @@ def create_work_order(
                 (
                     work_order_id,
                     report_id,
-                    payload.title.strip(),
+                    title,
                     payload.department,
                     user["id"],
                     user["id"],
@@ -1063,6 +1166,91 @@ def create_work_order(
     except sqlite3.IntegrityError as error:
         raise HTTPException(status_code=409, detail="Bu bildirim için iş emri zaten oluşturulmuş") from error
     return {"id": work_order_id, "report_id": report_id, "status": "assigned"}
+
+
+@app.post("/api/detections/{detection_id}/work-orders", status_code=201)
+def create_finding_work_order(
+    detection_id: str,
+    payload: WorkOrderCreateRequest,
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    record = None
+    detection = None
+    for item in load_records():
+        found = next(
+            (entry for entry in item["detections"] if entry["id"] == detection_id),
+            None,
+        )
+        if found is not None:
+            record = item
+            detection = found
+            break
+    if record is None or detection is None:
+        raise HTTPException(status_code=404, detail="Tespit bulunamadı")
+    if detection["class_id"] == 0:
+        raise HTTPException(status_code=400, detail="Erişilebilir rampa bulgusu için iş emri oluşturulmaz")
+    state = review_data(load_statuses(), detection_id)
+    if state["review_status"] != "approved":
+        raise HTTPException(status_code=409, detail="İş emri oluşturmadan önce bulguyu onaylayın")
+
+    point = next(
+        (item for item in load_geo_points() if item["image"] == record["image"]),
+        {},
+    )
+    title = (
+        payload.title.strip()
+        if payload.title and payload.title.strip()
+        else WORK_ORDER_DEFAULT_TITLES.get(
+            detection["class_name"], "Erişilebilirlik sorunu saha incelemesi"
+        )
+    )
+    work_order_id = uuid.uuid4().hex
+    now = int(time.time())
+    init_auth_db()
+    try:
+        with sqlite3.connect(AUTH_DB_PATH) as connection:
+            connection.execute(
+                """
+                INSERT INTO work_orders (
+                    id, source_type, report_id, detection_id, image, class_name,
+                    latitude, longitude, title, department, status, created_by,
+                    updated_by, created_at, updated_at
+                ) VALUES (?, 'finding', NULL, ?, ?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?, ?)
+                """,
+                (
+                    work_order_id,
+                    detection_id,
+                    record["image"],
+                    detection["class_name"],
+                    point.get("latitude"),
+                    point.get("longitude"),
+                    title,
+                    payload.department,
+                    user["id"],
+                    user["id"],
+                    now,
+                    now,
+                ),
+            )
+            connection.execute(
+                """
+                INSERT INTO work_order_events (
+                    work_order_id, changed_by, old_status, new_status,
+                    old_department, new_department, note, created_at
+                ) VALUES (?, ?, NULL, 'assigned', NULL, ?, '', ?)
+                """,
+                (work_order_id, user["id"], payload.department, now),
+            )
+    except sqlite3.IntegrityError as error:
+        raise HTTPException(status_code=409, detail="Bu bulgu için iş emri zaten oluşturulmuş") from error
+    return {
+        "id": work_order_id,
+        "source_type": "finding",
+        "detection_id": detection_id,
+        "title": title,
+        "department": payload.department,
+        "status": "assigned",
+    }
 
 
 @app.get("/api/work-orders")
@@ -1148,32 +1336,22 @@ def meta(bbox: str | None = None, user: dict = Depends(require_user)):
         for class_name in ("missing_ramp", "obstacle", "surface_problem")
     )
     return {
-        "project": "Düzce / Sakarya Erişilebilirlik İnceleme",
-        "active_model": str(MODEL_PATH.relative_to(ROOT)) if MODEL_PATH.exists() else "yolov8n.pt",
+        "project": "Düzce Erişilebilirlik İnceleme",
+        "active_model": str(MODEL_PATH.relative_to(ROOT)) if MODEL_PATH.exists() else "yok",
         "images": len(records),
         "detections": len(detections),
         "distribution": distribution,
         "city_counts": city_counts,
         "accessible_ramps": accessible_ramps,
         "access_barriers": access_barriers,
-        "available_models": {
-            "fine_tuned": MODEL_PATH.exists(),
-            "baseline": BASE_MODEL_PATH.exists(),
-        },
     }
 
 
 @app.get("/api/model-metrics")
 def model_metrics(user: dict = Depends(require_user)):
-    def read_metrics(path):
-        if not path.exists():
-            return None
-        return json.loads(path.read_text(encoding="utf-8"))
-
-    return {
-        "baseline": read_metrics(BASELINE_METRICS_PATH),
-        "fine_tuned": read_metrics(FINE_TUNE_METRICS_PATH),
-    }
+    if not FINE_TUNE_METRICS_PATH.exists():
+        return {"fine_tuned": None}
+    return {"fine_tuned": json.loads(FINE_TUNE_METRICS_PATH.read_text(encoding="utf-8"))}
 
 
 @app.get("/api/geo-images")
@@ -1240,20 +1418,14 @@ def images(
     statuses = load_statuses()
     output = []
     for record in records:
-        filtered = [
-            enrich_detection(detection, statuses)
-            for detection in record["detections"]
-            if detection["confidence"] >= confidence
-            and (class_name == "Tümü" or detection["class_name"] == class_name)
-            and (
-                accessibility_impact == "all"
-                or ACCESSIBILITY_IMPACTS[detection["class_id"]] == accessibility_impact
-            )
-            and (
-                review_status == "all"
-                or review_data(statuses, detection["id"])["review_status"] == review_status
-            )
-        ]
+        filtered = filter_detections(
+            record["detections"],
+            statuses,
+            class_name,
+            confidence,
+            review_status,
+            accessibility_impact,
+        )
         output.append({**record, "detections": filtered})
     return output
 
@@ -1270,20 +1442,14 @@ def detections(
     statuses = load_statuses()
     for record in load_records():
         if record["image"] == image:
-            filtered = [
-                enrich_detection(detection, statuses)
-                for detection in record["detections"]
-                if detection["confidence"] >= confidence
-                and (class_name == "Tümü" or detection["class_name"] == class_name)
-                and (
-                    accessibility_impact == "all"
-                    or ACCESSIBILITY_IMPACTS[detection["class_id"]] == accessibility_impact
-                )
-                and (
-                    review_status == "all"
-                    or review_data(statuses, detection["id"])["review_status"] == review_status
-                )
-            ]
+            filtered = filter_detections(
+                record["detections"],
+                statuses,
+                class_name,
+                confidence,
+                review_status,
+                accessibility_impact,
+            )
             return {"image": image, "detections": filtered}
     raise HTTPException(status_code=404, detail="Görsel bulunamadı")
 
@@ -1348,28 +1514,18 @@ def resolve_dataset_image(image):
     return image_path
 
 
-@app.post("/api/infer")
-def infer(
-    image: str,
-    confidence: float = Query(0.25, ge=0.0, le=1.0),
-    model: str = "fine_tuned",
-    user: dict = Depends(require_roles("admin", "reviewer")),
-):
-    image_path = resolve_dataset_image(image)
-    if model not in {"fine_tuned", "baseline"}:
-        raise HTTPException(status_code=400, detail="Geçersiz model seçimi")
-
-    model_path = MODEL_PATH if model == "fine_tuned" else BASE_MODEL_PATH
-    if not model_path.is_file():
-        raise HTTPException(status_code=503, detail="Seçilen model ağırlığı bulunamadı")
-
+def load_detection_model():
+    if not MODEL_PATH.is_file():
+        raise HTTPException(status_code=503, detail="Model ağırlığı bulunamadı")
     os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
     from ultralytics import YOLO
 
-    model = YOLO(str(model_path))
-    results = model.predict(source=str(image_path), conf=confidence, verbose=False)
+    return YOLO(str(MODEL_PATH))
+
+
+def run_model_detections(detector, image_path, confidence, run_id):
+    results = detector.predict(source=str(image_path), conf=confidence, verbose=False)
     detections = []
-    run_id = uuid.uuid4().hex[:10]
     if results:
         result = results[0]
         for index, box in enumerate(result.boxes):
@@ -1383,25 +1539,93 @@ def infer(
                 "class_name": CLASS_NAMES[class_id],
                 "confidence": float(box.conf.item()),
                 "accessibility_impact": ACCESSIBILITY_IMPACTS[class_id],
-                "model_version": model_path.name,
+                "model_version": MODEL_PATH.name,
                 "source": "model_inference",
                 "bbox": [x1, y1, x2, y2],
             })
+    return detections
 
-    inference_results = load_inference_results()
-    inference_results[image] = {
-        "model": model_path.name,
-        "detections": detections,
-    }
+
+def save_inference_results(inference_results):
     INFERENCE_RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
     INFERENCE_RESULTS_PATH.write_text(
         json.dumps(inference_results, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+
+
+@app.post("/api/infer")
+def infer(
+    image: str,
+    confidence: float = Query(0.10, ge=0.0, le=1.0),
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    image_path = resolve_dataset_image(image)
+    detector = load_detection_model()
+    detections = run_model_detections(detector, image_path, confidence, uuid.uuid4().hex[:10])
+
+    inference_results = load_inference_results()
+    inference_results[image] = {
+        "model": MODEL_PATH.name,
+        "detections": detections,
+    }
+    save_inference_results(inference_results)
     return {
         "image": image,
-        "model": model_path.name,
+        "model": MODEL_PATH.name,
         "detections": detections,
+    }
+
+
+@app.post("/api/infer/region")
+def infer_region(
+    bbox: str,
+    confidence: float = Query(0.10, ge=0.0, le=1.0),
+    limit: int = Query(25, ge=1, le=100),
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    west, south, east, north = parse_map_bounds(bbox)
+    points_by_image = {point["image"]: point for point in load_geo_points()}
+    candidates = []
+    for record in load_records():
+        point = points_by_image.get(record["image"])
+        if point is None:
+            continue
+        if not (west <= point["longitude"] <= east and south <= point["latitude"] <= north):
+            continue
+        if record.get("analysis_status") != "not_analyzed":
+            continue
+        candidates.append(record)
+
+    total = len(candidates)
+    selected = candidates[:limit]
+    analyzed = []
+    detections_count = 0
+    if selected:
+        detector = load_detection_model()
+        inference_results = load_inference_results()
+        for record in selected:
+            image_path = resolve_dataset_image(record["image"])
+            detections = run_model_detections(
+                detector, image_path, confidence, uuid.uuid4().hex[:10]
+            )
+            inference_results[record["image"]] = {
+                "model": MODEL_PATH.name,
+                "detections": detections,
+            }
+            analyzed.append({
+                "image": record["image"],
+                "detections": len(detections),
+            })
+            detections_count += len(detections)
+        save_inference_results(inference_results)
+    return {
+        "model": MODEL_PATH.name,
+        "total_candidates": total,
+        "analyzed_count": len(analyzed),
+        "detections_count": detections_count,
+        "remaining": total - len(selected),
+        "analyzed": analyzed,
     }
 
 
@@ -1419,125 +1643,7 @@ def reset_inference(image: str, user: dict = Depends(require_roles("admin", "rev
     return {"image": image, "reset": True}
 
 
-def create_gradcam_overlay(image_path, detection, model_path):
-    import cv2
-    import numpy as np
-    import torch
-    from ultralytics import YOLO
 
-    image = cv2.imread(str(image_path))
-    if image is None:
-        raise HTTPException(status_code=422, detail="Görsel Grad-CAM için okunamadı")
-    height, width = image.shape[:2]
-    input_size = 640
-    scale = min(input_size / width, input_size / height)
-    resized_width = int(round(width * scale))
-    resized_height = int(round(height * scale))
-    resized = cv2.resize(image, (resized_width, resized_height))
-    pad_width = input_size - resized_width
-    pad_height = input_size - resized_height
-    left = int(round(pad_width / 2 - 0.1))
-    top = int(round(pad_height / 2 - 0.1))
-    letterboxed = np.full((input_size, input_size, 3), 114, dtype=np.uint8)
-    letterboxed[top:top + resized_height, left:left + resized_width] = resized
-    rgb = letterboxed[:, :, ::-1].copy()
-    tensor = torch.from_numpy(rgb).permute(2, 0, 1).float().unsqueeze(0).div_(255.0)
-    tensor.requires_grad_(True)
-
-    os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
-    model = YOLO(str(model_path)).model.eval()
-    target_layer = model.model[-2]
-    activations = []
-    handle = target_layer.register_forward_hook(
-        lambda _module, _inputs, output: activations.append(output)
-    )
-    try:
-        model.zero_grad(set_to_none=True)
-        output = model(tensor)
-        prediction = output[0] if isinstance(output, tuple) else output
-        class_id = int(detection["class_id"])
-        if prediction.ndim != 3 or prediction.shape[1] < 4 + len(CLASS_NAMES):
-            raise RuntimeError("Model çıktısı Grad-CAM için beklenen YOLO biçiminde değil")
-        if not activations or not activations[0].requires_grad:
-            raise RuntimeError("Model katmanından Grad-CAM gradyanı alınamadı")
-
-        x1, y1, x2, y2 = detection["bbox"]
-        target_box = np.array([
-            (x1 + x2) / 2 * scale + left,
-            (y1 + y2) / 2 * scale + top,
-            (x2 - x1) * scale,
-            (y2 - y1) * scale,
-        ])
-        boxes = prediction[0, :4, :].transpose(0, 1)
-        box_x1 = boxes[:, 0] - boxes[:, 2] / 2
-        box_y1 = boxes[:, 1] - boxes[:, 3] / 2
-        box_x2 = boxes[:, 0] + boxes[:, 2] / 2
-        box_y2 = boxes[:, 1] + boxes[:, 3] / 2
-        target_x1 = target_box[0] - target_box[2] / 2
-        target_y1 = target_box[1] - target_box[3] / 2
-        target_x2 = target_box[0] + target_box[2] / 2
-        target_y2 = target_box[1] + target_box[3] / 2
-        intersection = (
-            (torch.minimum(box_x2, torch.tensor(target_x2, device=boxes.device))
-             - torch.maximum(box_x1, torch.tensor(target_x1, device=boxes.device))).clamp(min=0)
-            * (torch.minimum(box_y2, torch.tensor(target_y2, device=boxes.device))
-               - torch.maximum(box_y1, torch.tensor(target_y1, device=boxes.device))).clamp(min=0)
-        )
-        box_area = boxes[:, 2] * boxes[:, 3]
-        target_area = target_box[2] * target_box[3]
-        iou = intersection / (box_area + target_area - intersection + 1e-6)
-        target_index = int(iou.argmax().item())
-        target_score = prediction[0, 4 + class_id, target_index]
-        gradients = torch.autograd.grad(target_score, activations[0])[0]
-        weights = gradients.mean(dim=(2, 3), keepdim=True)
-        cam = torch.relu((weights * activations[0]).sum(dim=1))[0].detach().cpu().numpy()
-    finally:
-        handle.remove()
-
-    cam = cv2.resize(cam, (input_size, input_size))
-    cam = cam[top:top + resized_height, left:left + resized_width]
-    cam = cv2.resize(cam, (width, height))
-    cam_max = float(cam.max())
-    if cam_max > 0:
-        cam = (cam / cam_max * 255).astype(np.uint8)
-    else:
-        cam = np.zeros((height, width), dtype=np.uint8)
-    heatmap = cv2.applyColorMap(cam, cv2.COLORMAP_JET)
-    overlay = cv2.addWeighted(image, 0.62, heatmap, 0.38, 0)
-    encoded, buffer = cv2.imencode(".png", overlay)
-    if not encoded:
-        raise RuntimeError("Grad-CAM görseli üretilemedi")
-    return buffer.tobytes()
-
-
-@app.get("/api/explain/{detection_id}")
-def explain_detection(
-    detection_id: str,
-    user: dict = Depends(require_roles("admin", "reviewer")),
-):
-    record = next(
-        (
-            record
-            for record in load_records()
-            if any(detection["id"] == detection_id for detection in record["detections"])
-        ),
-        None,
-    )
-    if record is None:
-        raise HTTPException(status_code=404, detail="Tespit bulunamadı")
-    detection = next(
-        item for item in record["detections"] if item["id"] == detection_id
-    )
-    model_path = (
-        BASE_MODEL_PATH
-        if detection.get("model_version") == BASE_MODEL_PATH.name
-        else MODEL_PATH if MODEL_PATH.exists() else BASE_MODEL_PATH
-    )
-    if not model_path.is_file():
-        raise HTTPException(status_code=503, detail="Model ağırlığı bulunamadı")
-    image_path = (ROOT / record["image"]).resolve()
-    content = create_gradcam_overlay(image_path, detection, model_path)
-    return Response(content=content, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 def build_csv_content(

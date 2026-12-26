@@ -26,6 +26,14 @@ const statusLabels = {
   pending: "İncelenecek",
 };
 
+const samplingCategoryLabels = {
+  health: "Sağlık tesisi yakını",
+  transit: "Toplu taşıma durağı yakını",
+  public_services: "Kamu hizmeti yakını",
+  parks: "Park yakını",
+  report_hotspots: "Vatandaş bildirimi yoğun bölge",
+};
+
 const citizenCategoryLabels = {
   missing_ramp: "Rampa eksikliği",
   obstacle: "Kaldırımda geçiş engeli",
@@ -48,6 +56,13 @@ const workOrderStatusLabels = {
 };
 
 const workOrderDepartments = ["Fen İşleri", "Ulaşım", "Park ve Bahçeler"];
+const suggestedDepartmentByCategory = {
+  missing_ramp: "Fen İşleri",
+  obstacle: "Ulaşım",
+  surface_problem: "Fen İşleri",
+  inaccessible_facility: "Park ve Bahçeler",
+  other: "Fen İşleri",
+};
 
 let meta = null;
 let images = [];
@@ -66,6 +81,8 @@ let regionSelectionActive = false;
 let currentUser = null;
 let citizenReports = [];
 let workOrders = [];
+let inferenceRunning = false;
+let regionInferenceRunning = false;
 
 const classFilter = document.querySelector("#classFilter");
 const impactFilter = document.querySelector("#impactFilter");
@@ -76,14 +93,11 @@ const streetImage = document.querySelector("#streetImage");
 const boxCanvas = document.querySelector("#boxCanvas");
 const reviewButtons = [...document.querySelectorAll(".status-button")];
 const appNotice = document.querySelector("#appNotice");
+const reviewActionResult = document.querySelector("#reviewActionResult");
 const falsePositiveReason = document.querySelector("#falsePositiveReason");
-const inferenceModel = document.querySelector("#inferenceModel");
 const runInferenceButton = document.querySelector("#runInference");
 const resetInferenceButton = document.querySelector("#resetInference");
-const explainButton = document.querySelector("#explainButton");
-const explainOverlay = document.querySelector("#explainOverlay");
-let explainObjectUrl = null;
-let explanationDetectionId = null;
+const analyzeRegionButton = document.querySelector("#analyzeRegion");
 
 function showNotice(message) {
   appNotice.textContent = message;
@@ -101,7 +115,8 @@ async function fetchJson(url, options) {
     if (response.status === 401 && currentUser) {
       showLogin("Oturum süreniz doldu; yeniden giriş yapın.");
     }
-    throw new Error(`Sunucu isteği başarısız (${response.status}).`);
+    const result = await response.json().catch(() => null);
+    throw new Error(result?.detail ?? `Sunucu isteği başarısız (${response.status}).`);
   }
   return response.json();
 }
@@ -134,6 +149,7 @@ async function startSession(user) {
     loadWorkflowData(),
     user.role === "admin" ? loadUsers() : Promise.resolve(),
   ]);
+  updateAnalyzeRegionButton();
 }
 
 async function loadMeta() {
@@ -153,13 +169,6 @@ async function loadMeta() {
       </div>
     `)
     .join("");
-  inferenceModel.querySelector('option[value="fine_tuned"]').disabled =
-    !meta.available_models?.fine_tuned;
-  inferenceModel.querySelector('option[value="baseline"]').disabled =
-    !meta.available_models?.baseline;
-  if (!meta.available_models?.fine_tuned && meta.available_models?.baseline) {
-    inferenceModel.value = "baseline";
-  }
 }
 
 function imageParams() {
@@ -202,8 +211,8 @@ async function loadImages() {
     document.querySelector("#detectionList").innerHTML = "";
     document.querySelector("#fieldNote").value = "";
     falsePositiveReason.value = "";
+    reviewActionResult.textContent = "";
     updateReviewControls(null);
-    clearExplanation();
     resetInferenceButton.disabled = true;
     updateExportLinks();
     return;
@@ -239,25 +248,29 @@ async function renderImage() {
   document.querySelector("#emptyCanvas").textContent = detections.length
     ? ""
     : record.analysis_status === "not_analyzed"
-    ? "Bu kare henüz analiz edilmedi. Sol panelden model çıkarımını başlatın."
+    ? inferenceRunning
+      ? "Model analizi sürüyor; tamamlanınca tekrar deneyin."
+      : "Bu kare henüz analiz edilmedi. Sol paneldeki “Bu kareyi analiz et” düğmesine basın."
     : `Model bu karede ${Number(confidence.value).toFixed(2)} güven eşiğinde bulgu üretmedi. Bu, erişilebilirlik sorunu olmadığı anlamına gelmez.`;
   document.querySelector(".image-stage").hidden = false;
   streetImage.hidden = false;
   boxCanvas.hidden = false;
 
   const selected = detections.find((item) => item.id === selectedDetectionId);
-  if (explanationDetectionId !== selectedDetectionId) clearExplanation();
   document.querySelector("#fieldNote").value = selected?.field_note ?? "";
   falsePositiveReason.value = selected?.reason_code ?? "";
+  reviewActionResult.textContent = "";
+  document.querySelector("#findingWorkOrderResult").textContent = "";
   updateReviewControls(selected);
-  resetInferenceButton.disabled = record.detection_source !== "model_inference";
-  runInferenceButton.textContent = record.analysis_status === "not_analyzed"
+  resetInferenceButton.disabled =
+    currentUser?.role === "viewer" || record.detection_source !== "model_inference";
+  runInferenceButton.disabled =
+    !["admin", "reviewer"].includes(currentUser?.role) || inferenceRunning;
+  runInferenceButton.textContent = inferenceRunning
+    ? "Analiz ediliyor…"
+    : record.analysis_status === "not_analyzed"
     ? "Bu kareyi analiz et"
     : "Bu karede çıkarım yap";
-  if (record.inference_model === "yolov8n.pt") inferenceModel.value = "baseline";
-  if (record.detection_source === "model_inference" && record.inference_model !== "yolov8n.pt") {
-    inferenceModel.value = "fine_tuned";
-  }
   renderDetectionList(detections);
 
   streetImage.onload = () => drawBoxes(detections);
@@ -283,25 +296,58 @@ function updateReviewControls(detection) {
   }
   document.querySelector("#fieldNote").disabled = !detection || !canReview;
   falsePositiveReason.disabled = !detection || !canReview;
-  explainButton.disabled = !detection || !canReview;
   document.querySelector("#reviewControlHint").textContent = !canReview
     ? "Bu işlem için yönetici veya incelemeci yetkisi gerekir."
     : detection
-    ? "Bulgu seçildi. Onaylamak için Onayla; hatalıysa neden seçip Hatalı tespit düğmesine basın."
+    ? "Bulgu seçildi. Onaylamak için Onayla; hatalıysa neden seçip Hatalı tespit düğmesine basın. Onaylanan bulgu için iş emri oluşturabilirsiniz."
     : !hasDetections && record?.analysis_status === "not_analyzed"
     ? "Bu karede henüz kayıtlı bulgu yok. Önce model çıkarımını çalıştırın; sonuç çıkmazsa sorunu vatandaş bildirimiyle kaydedebilirsiniz."
     : !hasDetections
     ? "Bu kare için model bulgusu yok. Çıkarımı yeniden deneyin; modelin bulgu bulmaması sorun olmadığı anlamına gelmez."
-    : "İşlem yapmak için sağdaki tespit listesinden bir bulgu seçin.";
+    : "Yönetici oturumu açık. İşlem düğmelerini etkinleştirmek için sağdaki tespit kartlarından birine tıklayın.";
+  updateFindingWorkOrderControls(detection);
 }
 
-function clearExplanation() {
-  if (explainObjectUrl) URL.revokeObjectURL(explainObjectUrl);
-  explainObjectUrl = null;
-  explanationDetectionId = null;
-  explainOverlay.removeAttribute("src");
-  explainOverlay.hidden = true;
-  explainButton.textContent = "Seçili tespit için Grad-CAM";
+function updateFindingWorkOrderControls(detection) {
+  const container = document.querySelector("#findingWorkOrder");
+  const hint = document.querySelector("#findingWorkOrderHint");
+  const form = document.querySelector("#findingWorkOrderForm");
+  const result = document.querySelector("#findingWorkOrderResult");
+  const canManage = ["admin", "reviewer"].includes(currentUser?.role);
+  if (!detection || detection.class_id === 0) {
+    container.hidden = true;
+    form.hidden = true;
+    hint.textContent = "";
+    return;
+  }
+  container.hidden = false;
+  const existingOrder = workOrders.find((order) => order.detection_id === detection.id);
+  if (existingOrder) {
+    hint.textContent =
+      `Bu bulgu için iş emri oluşturuldu: ${existingOrder.title} · ${existingOrder.department} · ` +
+      `${workOrderStatusLabels[existingOrder.status] ?? existingOrder.status}.`;
+    form.hidden = true;
+    return;
+  }
+  if (!canManage) {
+    hint.textContent = "İş emri oluşturmak için yönetici veya incelemeci yetkisi gerekir.";
+    form.hidden = true;
+    return;
+  }
+  if ((detection.review_status ?? "pending") !== "approved") {
+    hint.textContent = "İş emri oluşturmak için önce bu bulguyu Onayla düğmesiyle onaylayın.";
+    form.hidden = true;
+    return;
+  }
+  hint.textContent = "Onaylanan bulgu için sorumlu birimi seçip iş emri oluşturun.";
+  form.hidden = false;
+  result.textContent = "";
+  const departmentSelect = document.querySelector("#findingDepartment");
+  const suggested = suggestedDepartmentByCategory[detection.class_name] ?? "Fen İşleri";
+  if (departmentSelect.dataset.detectionId !== detection.id) {
+    departmentSelect.value = suggested;
+    departmentSelect.dataset.detectionId = detection.id;
+  }
 }
 
 function drawBoxes(detections) {
@@ -398,27 +444,21 @@ function formatMetric(value) {
 }
 
 async function loadModelMetrics() {
-  const metrics = await fetchJson("/api/model-metrics");
+  const metrics = (await fetchJson("/api/model-metrics")).fine_tuned;
   const rows = [
     ["Precision", "precision"],
     ["Recall", "recall"],
     ["mAP@0.5", "mAP@0.5"],
     ["mAP@0.5:0.95", "mAP@0.5:0.95"],
   ];
-  document.querySelector("#modelComparison").innerHTML = ["baseline", "fine_tuned"]
-    .map((modelName) => {
-      const label = modelName === "baseline" ? "Baseline" : "İnce ayarlı";
-      const modelMetrics = metrics[modelName];
-      return `
-        <div class="model-metric-card">
-          <strong>${label}</strong>
-          ${rows.map(([title, key]) => `
-            <span>${title}<b>${formatMetric(modelMetrics?.[key])}</b></span>
-          `).join("")}
-        </div>
-      `;
-    })
-    .join("");
+  document.querySelector("#modelComparison").innerHTML = `
+    <div class="model-metric-card">
+      <strong>İnce ayarlı model (best.pt)</strong>
+      ${rows.map(([title, key]) => `
+        <span>${title}<b>${formatMetric(metrics?.[key])}</b></span>
+      `).join("")}
+    </div>
+  `;
 }
 
 async function loadReviewSummary() {
@@ -494,11 +534,14 @@ function renderGeoPoints() {
         return marker;
       }
       const district = point.district ? ` · ${escapeHtml(point.district)}` : "";
+      const sampling = point.sampling_category
+        ? ` · ${escapeHtml(samplingCategoryLabels[point.sampling_category] ?? point.sampling_category)}`
+        : "";
       const status = notAnalyzed
-        ? "Henüz analiz edilmedi · kareyi açıp model çıkarımı başlatabilirsiniz."
+        ? "Henüz analiz edilmedi · kareyi açıp “Bu kareyi analiz et” düğmesine basın."
         : `${point.approved_problem_count} onaylı sorun · ${point.pending_problem_count} incelenecek bulgu`;
       marker.bindPopup(
-        `${escapeHtml(point.city)}${district} · ${escapeHtml(point.image.split("/").pop())}<br>${status}`,
+        `${escapeHtml(point.city)}${district}${sampling} · ${escapeHtml(point.image.split("/").pop())}<br>${status}`,
       );
       marker.on("click", () => { void openMapImage(point.image); });
       return marker;
@@ -520,8 +563,38 @@ function updateRegionSummary() {
   const pending = imagePoints.reduce((total, point) => total + point.pending_problem_count, 0);
   const notAnalyzed = imagePoints.filter((point) => point.analysis_status === "not_analyzed").length;
   summary.textContent = imagePoints.length || reports.length
-    ? `Seçilen alan: ${imagePoints.length} GPS kare · ${approved} onaylı sorun · ${pending} incelenecek model bulgusu · ${notAnalyzed} analiz edilmemiş kare · ${reports.length} vatandaş bildirimi. Görseller, özetler ve raporlar GPS alanına göre filtrelendi.`
+    ? `Seçilen alan: ${imagePoints.length} GPS kare · ${approved} onaylı sorun · ${pending} incelenecek model bulgusu · ${notAnalyzed} analiz edilmemiş kare · ${reports.length} vatandaş bildirimi. ` +
+      (notAnalyzed
+        ? "Analiz edilmemiş kareler için “Seçili bölgeyi analiz et” düğmesine basın; görseller, özetler ve raporlar GPS alanına göre filtrelendi."
+        : "Görseller, özetler ve raporlar GPS alanına göre filtrelendi.")
     : "Alan seçimi kaydedildi. Bu bölgede henüz kayıtlı GPS'li görsel veya vatandaş bildirimi yok; alanı seçmek için mevcut görsel noktalarının bulunması gerekmez.";
+}
+
+function boundsToParam(bounds) {
+  const southWest = bounds.getSouthWest();
+  const northEast = bounds.getNorthEast();
+  return [southWest.lng, southWest.lat, northEast.lng, northEast.lat].join(",");
+}
+
+function updateAnalyzeRegionButton() {
+  if (!selectedRegionBounds) {
+    analyzeRegionButton.hidden = true;
+    analyzeRegionButton.disabled = true;
+    return;
+  }
+  const pending = geoPoints.filter(
+    (point) => point.kind !== "citizen_report"
+      && point.analysis_status === "not_analyzed"
+      && regionContains(point, selectedRegionBounds)
+  ).length;
+  const canAnalyze = ["admin", "reviewer"].includes(currentUser?.role);
+  analyzeRegionButton.hidden = false;
+  analyzeRegionButton.disabled = !canAnalyze || inferenceRunning || pending === 0;
+  analyzeRegionButton.textContent = regionInferenceRunning
+    ? "Bölge analiz ediliyor…"
+    : pending
+    ? `Seçili bölgeyi analiz et (${pending} kare)`
+    : "Seçili bölgede analiz edilecek kare yok";
 }
 
 function setRegionSelectionMode(enabled) {
@@ -598,6 +671,7 @@ async function finishRegionDraw(event) {
   document.querySelector("#clearMapRegion").hidden = false;
   renderGeoPoints();
   updateRegionSummary();
+  updateAnalyzeRegionButton();
   const selectedPoints = geoPoints.filter((point) => regionContains(point, selectedRegionBounds));
   const selectedImagePoints = selectedPoints.filter((point) => point.kind !== "citizen_report");
   const selectedReportPoints = selectedPoints.filter((point) => point.kind === "citizen_report");
@@ -613,6 +687,7 @@ async function reloadGeoPoints() {
   geoPoints = await fetchJson("/api/geo-images");
   renderGeoPoints();
   updateRegionSummary();
+  updateAnalyzeRegionButton();
 }
 
 async function initializeGeoMap() {
@@ -713,23 +788,21 @@ function renderCitizenReports() {
   document.querySelector("#citizenReportList").innerHTML = citizenReports.length
     ? citizenReports.map((report) => {
       let actions = "";
-      if (canManage && report.status === "new") {
-        actions = `
-          <div class="workflow-actions">
-            <button class="primary-button" data-report-action="review" data-report-id="${escapeHtml(report.id)}" type="button">İncelemeye al</button>
-            <button class="button-secondary" data-report-action="reject" data-report-id="${escapeHtml(report.id)}" type="button">Uygun değil</button>
-          </div>`;
-      } else if (canManage && report.status === "under_review") {
+      if (canManage && ["new", "under_review"].includes(report.status)) {
+        const suggestedDepartment =
+          suggestedDepartmentByCategory[report.category] ?? "Fen İşleri";
         actions = `
           <form class="work-order-create-form" data-report-id="${escapeHtml(report.id)}">
-            <label for="department-${escapeHtml(report.id)}">Sorumlu birim</label>
+            <label for="department-${escapeHtml(report.id)}">Önerilen sorumlu birim</label>
             <select id="department-${escapeHtml(report.id)}" name="department" required>
-              ${workOrderDepartments.map((department) => `<option value="${escapeHtml(department)}">${escapeHtml(department)}</option>`).join("")}
+              ${workOrderDepartments.map((department) => `<option value="${escapeHtml(department)}" ${department === suggestedDepartment ? "selected" : ""}>${escapeHtml(department)}</option>`).join("")}
             </select>
-            <label for="order-title-${escapeHtml(report.id)}">İş emri başlığı</label>
-            <input id="order-title-${escapeHtml(report.id)}" name="title" value="${escapeHtml(citizenCategoryLabels[report.category] ?? "Erişilebilirlik sorunu")}" minlength="4" maxlength="160" required>
             <button class="primary-button" type="submit">İş emri oluştur</button>
-          </form>`;
+          </form>
+          ${report.status === "new" ? `
+            <div class="workflow-actions">
+              <button class="button-secondary" data-report-action="reject" data-report-id="${escapeHtml(report.id)}" type="button">Uygun değil</button>
+            </div>` : ""}`;
       } else if (canManage && report.status === "rejected") {
         actions = `<button class="button-secondary" data-report-action="review" data-report-id="${escapeHtml(report.id)}" type="button">Yeniden incelemeye al</button>`;
       }
@@ -763,15 +836,31 @@ function renderCitizenReports() {
 function renderWorkOrders() {
   const canManage = currentUser?.role === "admin" || currentUser?.role === "reviewer";
   document.querySelector("#workOrderList").innerHTML = workOrders.length
-    ? workOrders.map((order) => `
+    ? workOrders.map((order) => {
+      const isFinding = order.source_type === "finding";
+      const imageName = isFinding ? (order.image || "").split("/").pop() : "";
+      const description = isFinding
+        ? `${escapeHtml(classLabels[order.class_name] ?? order.class_name)} · ${escapeHtml(imageName)}`
+        : escapeHtml(order.report_description ?? "");
+      const source = isFinding
+        ? `Model bulgusu · ${escapeHtml(classLabels[order.class_name] ?? order.class_name)}`
+        : `${escapeHtml(citizenCategoryLabels[order.report_category] ?? order.report_category)} · Bildirim ${escapeHtml((order.report_id ?? "").slice(0, 8).toUpperCase())}`;
+      const location = order.latitude != null && order.longitude != null
+        ? `<a href="https://www.openstreetmap.org/?mlat=${order.latitude}&mlon=${order.longitude}#map=18/${order.latitude}/${order.longitude}" target="_blank" rel="noopener">Konumu haritada aç</a>`
+        : '<span class="report-description">Konum bilgisi yok</span>';
+      const openFrame = isFinding && order.image
+        ? `<button class="button-secondary" type="button" data-open-order-image="${escapeHtml(order.image)}">Kareyi incele</button>`
+        : "";
+      return `
       <article class="workflow-card">
         <div class="workflow-card-heading">
           <strong>${escapeHtml(order.title)}</strong>
           <span class="workflow-status">${escapeHtml(workOrderStatusLabels[order.status] ?? order.status)}</span>
         </div>
-        <p>${escapeHtml(order.report_description)}</p>
-        <p class="report-description">${escapeHtml(citizenCategoryLabels[order.report_category] ?? order.report_category)} · Bildirim ${escapeHtml(order.report_id.slice(0, 8).toUpperCase())}</p>
-        <a href="https://www.openstreetmap.org/?mlat=${order.latitude}&mlon=${order.longitude}#map=18/${order.latitude}/${order.longitude}" target="_blank" rel="noopener">Konumu haritada aç</a>
+        <p>${description}</p>
+        <p class="report-description">${source}</p>
+        ${location}
+        ${openFrame}
         <form class="work-order-update-form" data-work-order-id="${escapeHtml(order.id)}">
           <label for="order-department-${escapeHtml(order.id)}">Sorumlu birim</label>
           <select id="order-department-${escapeHtml(order.id)}" name="department" ${canManage ? "" : "disabled"}>
@@ -779,7 +868,7 @@ function renderWorkOrders() {
           </select>
           <label for="order-status-${escapeHtml(order.id)}">Çözüm durumu</label>
           <select id="order-status-${escapeHtml(order.id)}" name="status" ${canManage ? "" : "disabled"}>
-            ${Object.entries(workOrderStatusLabels).map(([status, label]) => `<option value="${status}" ${order.status === status ? "selected" : ""}>${label}</option>`).join("")}
+            ${Object.entries(workOrderStatusLabels).map(([status, label]) => `<option value="${status}" ${order.status === status ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
           </select>
           <label for="order-note-${escapeHtml(order.id)}">Çözüm / saha notu</label>
           <textarea id="order-note-${escapeHtml(order.id)}" name="resolution_note" rows="2" maxlength="2000" ${canManage ? "" : "disabled"}>${escapeHtml(order.resolution_note)}</textarea>
@@ -787,7 +876,8 @@ function renderWorkOrders() {
           <small>Son güncelleme: ${new Date(order.updated_at * 1000).toLocaleString("tr-TR")}</small>
         </form>
       </article>
-    `).join("")
+    `;
+    }).join("")
     : '<p class="report-description">Henüz iş emri oluşturulmadı.</p>';
 }
 
@@ -799,6 +889,7 @@ async function loadWorkflowData() {
     ]);
     renderCitizenReports();
     renderWorkOrders();
+    updateReviewControls(images[imageIndex]?.detections.find((item) => item.id === selectedDetectionId));
   } catch (error) {
     showNotice(`Bildirimler ve iş emirleri yüklenemedi. ${error.message}`);
   }
@@ -838,7 +929,6 @@ document.querySelector("#citizenReportList").addEventListener("submit", async (e
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         department: values.get("department"),
-        title: values.get("title"),
       }),
     });
     await Promise.all([loadWorkflowData(), reloadGeoPoints()]);
@@ -847,6 +937,12 @@ document.querySelector("#citizenReportList").addEventListener("submit", async (e
   } finally {
     if (form.isConnected) submitButton.disabled = false;
   }
+});
+
+document.querySelector("#workOrderList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-open-order-image]");
+  if (!button) return;
+  void openMapImage(button.dataset.openOrderImage);
 });
 
 document.querySelector("#workOrderList").addEventListener("submit", async (event) => {
@@ -867,6 +963,32 @@ document.querySelector("#workOrderList").addEventListener("submit", async (event
     await loadWorkflowData();
   } catch (error) {
     showNotice(`İş emri güncellenemedi. ${error.message}`);
+  }
+});
+
+document.querySelector("#findingWorkOrderForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const detection = images[imageIndex]?.detections.find((item) => item.id === selectedDetectionId);
+  if (!detection) return;
+  const submitButton = event.target.querySelector('button[type="submit"]');
+  const result = document.querySelector("#findingWorkOrderResult");
+  submitButton.disabled = true;
+  result.textContent = "İş emri oluşturuluyor…";
+  try {
+    const order = await fetchJson(`/api/detections/${encodeURIComponent(detection.id)}/work-orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        department: document.querySelector("#findingDepartment").value,
+      }),
+    });
+    await Promise.all([loadWorkflowData(), reloadGeoPoints()]);
+    updateReviewControls(detection);
+    result.textContent = `İş emri oluşturuldu: ${order.title} · ${order.department}.`;
+  } catch (error) {
+    result.textContent = `İş emri oluşturulamadı: ${error.message}`;
+  } finally {
+    if (submitButton.isConnected) submitButton.disabled = false;
   }
 });
 
@@ -1007,6 +1129,7 @@ document.querySelector("#clearMapRegion").addEventListener("click", async () => 
   document.querySelector("#clearMapRegion").hidden = true;
   renderGeoPoints();
   updateRegionSummary();
+  updateAnalyzeRegionButton();
   document.querySelector("#mapStatus").textContent =
     `${geoPoints.length} GPS kare gösteriliyor. Noktaya tıklayarak kareyi açın veya alan seçin.`;
   await refreshMapRegionData();
@@ -1076,7 +1199,7 @@ document.querySelector("#detectionList").addEventListener("click", (event) => {
   const card = event.target.closest(".detection-card[data-id]");
   if (!card || !images[imageIndex]) return;
   selectedDetectionId = card.dataset.id;
-  clearExplanation();
+  reviewActionResult.textContent = "";
   const detections = images[imageIndex].detections;
   renderDetectionList(detections);
   updateReviewControls(detections.find((item) => item.id === selectedDetectionId));
@@ -1092,16 +1215,22 @@ document.querySelector(".review-actions").addEventListener("click", async (event
 });
 
 async function saveReviewStatus(status) {
-  if (!selectedDetectionId) return;
+  const detectionId = selectedDetectionId;
+  if (!detectionId) {
+    reviewActionResult.textContent = "Önce tespit listesinden bir bulgu seçin.";
+    return;
+  }
   if (!["admin", "reviewer"].includes(currentUser?.role)) return;
   if (status === "false_positive" && !falsePositiveReason.value) {
-    showNotice("Hatalı tespit için önce hata nedeni seçin.");
+    reviewActionResult.textContent = "Hatalı tespit için önce hata nedeni seçin.";
     falsePositiveReason.focus();
     return;
   }
   reviewButtons.forEach((button) => { button.disabled = true; });
+  reviewActionResult.textContent = `${statusLabels[status]} kaydediliyor…`;
+  let saved = false;
   try {
-    const response = await fetch(`/api/review/${encodeURIComponent(selectedDetectionId)}`, {
+    const response = await fetch(`/api/review/${encodeURIComponent(detectionId)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1110,53 +1239,35 @@ async function saveReviewStatus(status) {
         reason_code: status === "false_positive" ? falsePositiveReason.value : "",
       }),
     });
-    if (!response.ok) throw new Error(`Sunucu isteği başarısız (${response.status}).`);
-    hideNotice();
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(result?.detail ?? `Sunucu isteği başarısız (${response.status}).`);
+    }
+    saved = true;
     await Promise.all([loadImages(), loadApprovedReports(), loadReviewSummary()]);
     await reloadGeoPoints();
+    reviewActionResult.textContent = `${statusLabels[status]} olarak kaydedildi.`;
   } catch (error) {
-    showNotice(`İnceleme durumu kaydedilemedi. ${error.message}`);
+    reviewActionResult.textContent = saved
+      ? `${statusLabels[status]} kaydedildi; ancak ekran yenilenemedi. ${error.message}`
+      : `Kaydedilemedi: ${error.message}`;
+  } finally {
     updateReviewControls(images[imageIndex]?.detections.find((item) => item.id === selectedDetectionId));
   }
 }
 
-explainButton.addEventListener("click", async () => {
-  if (!selectedDetectionId) return;
-  if (explanationDetectionId === selectedDetectionId && !explainOverlay.hidden) {
-    explainOverlay.hidden = true;
-    explainButton.textContent = "Grad-CAM'ı göster";
-    return;
-  }
-  explainButton.disabled = true;
-  showNotice("Grad-CAM ısı haritası hesaplanıyor…");
-  try {
-    const response = await fetch(`/api/explain/${encodeURIComponent(selectedDetectionId)}`);
-    if (!response.ok) throw new Error(`Sunucu isteği başarısız (${response.status}).`);
-    const blob = await response.blob();
-    clearExplanation();
-    explainObjectUrl = URL.createObjectURL(blob);
-    explanationDetectionId = selectedDetectionId;
-    explainOverlay.src = explainObjectUrl;
-    explainOverlay.hidden = false;
-    explainButton.textContent = "Grad-CAM'ı gizle";
-    hideNotice();
-  } catch (error) {
-    showNotice(`Grad-CAM üretilemedi. ${error.message}`);
-  } finally {
-    explainButton.disabled = false;
-  }
-});
-
 runInferenceButton.addEventListener("click", async () => {
   const record = images[imageIndex];
-  if (!record) return;
+  if (!record || inferenceRunning) return;
   const currentImage = record.image;
+  inferenceRunning = true;
+  const inferenceThreshold = confidence.value;
   const params = new URLSearchParams({
     image: currentImage,
-    confidence: confidence.value,
-    model: inferenceModel.value,
+    confidence: inferenceThreshold,
   });
   runInferenceButton.disabled = true;
+  runInferenceButton.textContent = "Analiz ediliyor…";
   showNotice("Seçili kare için model çıkarımı çalışıyor…");
   try {
     const inferenceResult = await fetchJson(`/api/infer?${params}`, { method: "POST" });
@@ -1172,15 +1283,95 @@ runInferenceButton.addEventListener("click", async () => {
       hideNotice();
     } else {
       showNotice(
-        `Model ${Number(confidence.value).toFixed(2)} güven eşiğinde bu kare için bulgu üretmedi. ` +
-        "Bu, sorun olmadığı anlamına gelmez; eşiği düşürüp yeniden deneyin veya vatandaş bildirimi oluşturun.",
+        `Model ${Number(inferenceThreshold).toFixed(2)} güven eşiğinde bu kare için bulgu üretmedi. ` +
+        "Bu, sorun olmadığı anlamına gelmez; eşiği düşürüp yeniden deneyin veya saha kontrolü/bildirimi isteyin. " +
+        "Düşük eşik yanlış bulguları artırabilir.",
       );
     }
   } catch (error) {
     showNotice(`Çıkarım tamamlanamadı. ${error.message}`);
   } finally {
-    runInferenceButton.disabled = false;
+    inferenceRunning = false;
+    await renderImage();
+    updateAnalyzeRegionButton();
   }
+});
+
+async function analyzeSelectedRegion() {
+  if (!selectedRegionBounds || regionInferenceRunning || inferenceRunning) return;
+  if (!["admin", "reviewer"].includes(currentUser?.role)) return;
+  const boundsParam = boundsToParam(selectedRegionBounds);
+  const threshold = confidence.value;
+  const pendingAtStart = geoPoints.filter(
+    (point) => point.kind !== "citizen_report"
+      && point.analysis_status === "not_analyzed"
+      && regionContains(point, selectedRegionBounds)
+  ).length;
+  regionInferenceRunning = true;
+  inferenceRunning = true;
+  runInferenceButton.disabled = true;
+  updateAnalyzeRegionButton();
+  let analyzedTotal = 0;
+  let detectionsTotal = 0;
+  showNotice(`Bölge analizi sürüyor: 0 / ${pendingAtStart} kare işlendi…`);
+  try {
+    while (true) {
+      const params = new URLSearchParams({
+        bbox: boundsParam,
+        confidence: threshold,
+        limit: "25",
+      });
+      const result = await fetchJson(`/api/infer/region?${params}`, { method: "POST" });
+      analyzedTotal += result.analyzed_count;
+      detectionsTotal += result.detections_count;
+      showNotice(
+        `Bölge analizi sürüyor: ${Math.min(analyzedTotal, pendingAtStart)} / ${pendingAtStart} kare işlendi, ` +
+        `${result.remaining} kare kaldı… ${detectionsTotal} model bulgusu üretildi.`,
+      );
+      await reloadGeoPoints();
+      if (result.analyzed_count === 0 || result.remaining <= 0) break;
+    }
+    selectedDetectionId = null;
+    imageIndex = 0;
+    await Promise.all([
+      loadMeta(),
+      loadImages(),
+      loadApprovedReports(),
+      loadReviewSummary(),
+      loadWorkflowData(),
+    ]);
+    const firstWithDetections = images.findIndex((item) => item.detections.length > 0);
+    if (firstWithDetections >= 0) {
+      imageIndex = firstWithDetections;
+      await renderImage();
+    }
+    if (!analyzedTotal) {
+      showNotice("Seçilen bölgede analiz edilecek yeni kare kalmadı.");
+    } else if (detectionsTotal) {
+      showNotice(
+        `${analyzedTotal} kare analiz edildi, ${detectionsTotal} model bulgusu üretildi. ` +
+        "Bulguları inceleyip onaylayın; onaylanan bulgular için iş emri oluşturabilirsiniz.",
+      );
+    } else {
+      showNotice(
+        `${analyzedTotal} kare analiz edildi; ${Number(threshold).toFixed(2)} güven eşiğinde bulgu üretilmedi. ` +
+        "Bu, bu bölgede sorun olmadığı anlamına gelmez; eşiği düşürüp yeniden deneyebilir veya saha kontrolü isteyebilirsiniz.",
+      );
+    }
+    document.querySelector(".canvas-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (error) {
+    showNotice(`Bölge analizi tamamlanamadı. ${error.message}`);
+    await reloadGeoPoints().catch(() => {});
+  } finally {
+    regionInferenceRunning = false;
+    inferenceRunning = false;
+    updateAnalyzeRegionButton();
+    await renderImage();
+  }
+}
+
+analyzeRegionButton.addEventListener("click", () => {
+  void analyzeSelectedRegion();
 });
 
 resetInferenceButton.addEventListener("click", async () => {
@@ -1216,12 +1407,6 @@ document.addEventListener("keydown", (event) => {
   } else if (event.key === "ArrowRight") {
     event.preventDefault();
     document.querySelector("#next").click();
-  } else if (event.key.toLowerCase() === "a") {
-    void saveReviewStatus("approved");
-  } else if (event.key.toLowerCase() === "f") {
-    void saveReviewStatus("false_positive");
-  } else if (event.key.toLowerCase() === "p") {
-    void saveReviewStatus("pending");
   }
 });
 

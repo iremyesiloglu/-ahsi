@@ -19,7 +19,8 @@
 Bu tablo, **dataset_config.yaml** dosyasında tanımlı dört sınıfın hem Project Sidewalk hem de Roboflow Universe üzerindeki karşılıklarını gösterir.
 
 ## Veri Toplama Kapsamı
-- **Karar Destek ve Haritalama** yaklaşımı: Kullanıcı rotası değerlendirmesi, XAI açıklamaları ve basit harita arayüzü eklenir.
-- Şehir içi görseller (Düzce ve Sakarya) sınırlı bir **bounding box** içinde toplanır; otoyol, viyadük ve köprülü kavşaklar dışarıda bırakılır.
+- **Karar Destek ve Haritalama** yaklaşımı: Kullanıcı haritadan bölge seçip seçili alanı toplu analiz ettirebilir; bulguları inceleyip onayladıktan sonra belediye iş emri oluşturabilir.
+- Görseller yalnızca **Düzce** kapsamında toplanır; otoyol, viyadük ve köprülü kavşaklar dışarıda bırakılır.
+- Eski Sakarya kayıtları (79 görsel, 79 etiket, metadata ve tespit kayıtları) uygulama veri kümesinden çıkarılıp `data/legacy_sakarya/` altında arşivlenmiştir; arayüz, API ve raporlar bu kayıtları yüklemez.
 
 Bu doküman, projenin yasal ve veri uyumluluk gereksinimlerini doğrulamak amacıyla hazırlanmıştır.

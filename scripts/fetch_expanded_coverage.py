@@ -1,12 +1,15 @@
-"""Collect a small, district-wide sample of Mapillary street imagery."""
+"""Collect Mapillary imagery near public-access priorities in Düzce."""
 
 import argparse
 import json
+import math
 import os
 import random
 import re
+import sqlite3
 import time
 import unicodedata
+from collections import defaultdict
 from pathlib import Path
 
 import requests
@@ -19,9 +22,16 @@ IMAGE_DIR = COVERAGE_DIR / "images"
 METADATA_PATH = COVERAGE_DIR / "metadata.json"
 BOUNDARY_CACHE_PATH = COVERAGE_DIR / "district_boundaries.json"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 MAPILLARY_IMAGES_URL = "https://graph.mapillary.com/images"
 TILE_SIZE_DEGREES = 0.08
 MAX_IMAGES_PER_TILE = 5
+POI_SEARCH_RADIUS_METERS = 150
+MAX_PRIORITY_POIS_PER_DISTRICT = 100
+HOTSPOT_CELL_DEGREES = 0.005
+MIN_REPORTS_PER_HOTSPOT = 3
+AUTH_DB_PATH = PROJECT_ROOT / "results" / "accessibility_users.sqlite3"
+PRIORITY_CATEGORIES = {"transit", "health", "public_services", "parks", "report_hotspots"}
 
 DISTRICTS = (
     ("Düzce", "Düzce Merkez"),
@@ -106,6 +116,141 @@ def point_in_geometry(longitude, latitude, geometry):
             if not any(point_in_ring(longitude, latitude, hole) for hole in polygon[1:]):
                 return True
     return False
+
+
+def classify_osm_location(tags):
+    if (
+        tags.get("highway") == "bus_stop"
+        or tags.get("public_transport") in {"platform", "station", "stop_position"}
+        or tags.get("railway") in {"station", "halt"}
+        or tags.get("amenity") == "bus_station"
+    ):
+        return "transit"
+    if (
+        tags.get("amenity") in {"hospital", "clinic", "doctors", "dentist", "pharmacy"}
+        or tags.get("healthcare") in {"hospital", "clinic", "doctor", "rehabilitation"}
+    ):
+        return "health"
+    if tags.get("leisure") == "park":
+        return "parks"
+    if (
+        tags.get("office") == "government"
+        or tags.get("amenity") in {"townhall", "community_centre", "library", "post_office"}
+    ):
+        return "public_services"
+    return None
+
+
+def fetch_osm_access_points(session, geometry):
+    west, south, east, north = geometry_bounds(geometry)
+    bbox = f"{south:.6f},{west:.6f},{north:.6f},{east:.6f}"
+    query = f"""
+    [out:json][timeout:60];
+    (
+      nwr["highway"="bus_stop"]({bbox});
+      nwr["public_transport"~"platform|station|stop_position"]({bbox});
+      nwr["railway"~"station|halt"]({bbox});
+      nwr["amenity"~"bus_station|hospital|clinic|doctors|dentist|pharmacy|townhall|community_centre|library|post_office"]({bbox});
+      nwr["healthcare"~"hospital|clinic|doctor|rehabilitation"]({bbox});
+      nwr["office"="government"]({bbox});
+      nwr["leisure"="park"]({bbox});
+    );
+    out center;
+    """
+    response = session.post(OVERPASS_URL, data={"data": query}, timeout=90)
+    response.raise_for_status()
+
+    locations = []
+    seen = set()
+    for element in response.json().get("elements", []):
+        category = classify_osm_location(element.get("tags", {}))
+        if not category:
+            continue
+        center = element.get("center", element)
+        try:
+            longitude = float(center["lon"])
+            latitude = float(center["lat"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not point_in_geometry(longitude, latitude, geometry):
+            continue
+        key = (round(longitude, 5), round(latitude, 5), category)
+        if key in seen:
+            continue
+        seen.add(key)
+        locations.append({
+            "longitude": longitude,
+            "latitude": latitude,
+            "category": category,
+        })
+    return locations
+
+
+def load_report_hotspots(database_path, geometry):
+    if not database_path.is_file():
+        return []
+
+    with sqlite3.connect(database_path) as connection:
+        rows = connection.execute(
+            "SELECT latitude, longitude FROM citizen_reports WHERE status != 'rejected'"
+        ).fetchall()
+
+    counts = defaultdict(int)
+    cell_size = HOTSPOT_CELL_DEGREES
+    for latitude, longitude in rows:
+        latitude = float(latitude)
+        longitude = float(longitude)
+        if not point_in_geometry(longitude, latitude, geometry):
+            continue
+        counts[(math.floor(longitude / cell_size), math.floor(latitude / cell_size))] += 1
+
+    hotspots = []
+    for (cell_x, cell_y), count in counts.items():
+        if count < MIN_REPORTS_PER_HOTSPOT:
+            continue
+        longitude = round((cell_x + 0.5) * cell_size, 6)
+        latitude = round((cell_y + 0.5) * cell_size, 6)
+        if point_in_geometry(longitude, latitude, geometry):
+            hotspots.append({
+                "longitude": longitude,
+                "latitude": latitude,
+                "category": "report_hotspots",
+            })
+    return hotspots
+
+
+def priority_location_order(locations, seed):
+    buckets = defaultdict(list)
+    for location in locations:
+        category = location.get("category")
+        if category in PRIORITY_CATEGORIES:
+            buckets[category].append(location)
+
+    for category, bucket in buckets.items():
+        random.Random(f"{seed}|{category}").shuffle(bucket)
+
+    ordered = []
+    categories = sorted(buckets)
+    while any(buckets.values()):
+        for category in categories:
+            if buckets[category]:
+                ordered.append(buckets[category].pop())
+                if len(ordered) >= MAX_PRIORITY_POIS_PER_DISTRICT:
+                    return ordered
+    return ordered
+
+
+def priority_bbox(location, radius_meters=POI_SEARCH_RADIUS_METERS):
+    latitude = float(location["latitude"])
+    longitude = float(location["longitude"])
+    latitude_delta = radius_meters / 111_320
+    longitude_delta = radius_meters / (111_320 * max(math.cos(math.radians(latitude)), 0.1))
+    return (
+        longitude - longitude_delta,
+        latitude - latitude_delta,
+        longitude + longitude_delta,
+        latitude + latitude_delta,
+    )
 
 
 def write_json_atomic(path, value):
@@ -200,20 +345,33 @@ def slugify(value):
     return re.sub(r"[^a-z0-9]+", "-", value).strip("-")
 
 
-def collect_district_images(session, city, district, geometry, target, metadata, known_ids):
+def collect_district_images(
+    session,
+    city,
+    district,
+    geometry,
+    target,
+    metadata,
+    known_ids,
+    priority_locations,
+):
     collected = [
         item for item in metadata
-        if item.get("city") == city and item.get("district") == district
+        if (
+            item.get("city") == city
+            and item.get("district") == district
+            and item.get("sampling_category") in PRIORITY_CATEGORIES
+        )
     ]
     if len(collected) >= target:
         return 0
 
-    tiles = list(iter_bbox_tiles(geometry))
-    random.Random(f"{city}|{district}").shuffle(tiles)
+    locations = priority_location_order(priority_locations, f"{city}|{district}")
     downloaded = 0
-    for west, south, east, north in tiles:
+    for location in locations:
         if len(collected) >= target:
             break
+        west, south, east, north = priority_bbox(location)
         if (east - west) * (north - south) >= 0.01:
             raise ValueError("Mapillary bounding-box area must be smaller than 0.01 square degrees")
 
@@ -228,7 +386,13 @@ def collect_district_images(session, city, district, geometry, target, metadata,
         )
         response.raise_for_status()
         tile_count = 0
-        for item in response.json().get("data", []):
+        # Düzce'de Mapillary kareleri ağırlıklı araç çekimi olduğundan yaya
+        # kareleri öne alınır, yoksa araç çekimleri de kabul edilir.
+        items = sorted(
+            response.json().get("data", []),
+            key=lambda item: item.get("on_foot") is not True,
+        )
+        for item in items:
             image_id = str(item.get("id", ""))
             item_geometry = item.get("geometry")
             point = item_geometry.get("coordinates") if isinstance(item_geometry, dict) else None
@@ -255,6 +419,7 @@ def collect_district_images(session, city, district, geometry, target, metadata,
                 "compass": item.get("compass_angle"),
                 "captured_at": item.get("captured_at"),
                 "on_foot": item.get("on_foot"),
+                "sampling_category": location["category"],
                 "source": "Mapillary",
             }
             metadata.append(entry)
@@ -267,7 +432,10 @@ def collect_district_images(session, city, district, geometry, target, metadata,
                 break
         time.sleep(0.1)
 
-    print(f"{district}, {city}: {len(collected)} images available (target {target})")
+    print(
+        f"{district}, {city}: {len(collected)} priority public-access images available "
+        f"(target {target})"
+    )
     return downloaded
 
 
@@ -277,7 +445,7 @@ def main():
         "--per-district",
         type=int,
         default=20,
-        help="Target stored sample size per district, including previous runs (default: 20)",
+        help="Target priority public-access images per district (default: 20)",
     )
     args = parser.parse_args()
     if args.per_district < 1:
@@ -288,14 +456,18 @@ def main():
     if not token:
         raise RuntimeError("Set MAPILLARY_ACCESS_TOKEN in the project .env file")
 
-    session = requests.Session()
-    session.headers.update({
+    geodata_session = requests.Session()
+    geodata_session.headers.update({
+        "User-Agent": "DuzceAccessibilityResearch/1.0 (public-space imagery sampler)",
+    })
+    mapillary_session = requests.Session()
+    mapillary_session.headers.update({
         "Authorization": f"OAuth {token}",
         "User-Agent": "DuzceAccessibilityResearch/1.0",
     })
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 
-    boundaries = load_boundaries(session)
+    boundaries = load_boundaries(geodata_session)
     metadata = load_metadata(METADATA_PATH)
     known_ids = {
         str(item.get("id"))
@@ -305,16 +477,26 @@ def main():
     }
 
     total_downloaded = 0
-    for city, district in DISTRICTS:
+    for index, (city, district) in enumerate(DISTRICTS):
+        if index:
+            time.sleep(1.1)
         geometry = boundaries[f"{city}|{district}"]
+        priority_locations = fetch_osm_access_points(geodata_session, geometry)
+        priority_locations.extend(load_report_hotspots(AUTH_DB_PATH, geometry))
+        category_counts = {
+            category: sum(item["category"] == category for item in priority_locations)
+            for category in sorted(PRIORITY_CATEGORIES)
+        }
+        print(f"{district}: public access point counts {category_counts}")
         total_downloaded += collect_district_images(
-            session,
+            mapillary_session,
             city,
             district,
             geometry,
             args.per_district,
             metadata,
             known_ids,
+            priority_locations,
         )
     print(f"Downloaded {total_downloaded} new images into {IMAGE_DIR}")
     print("Mapillary imagery attribution: Mapillary contributors")
