@@ -165,12 +165,16 @@ class CitizenReportStatusRequest(BaseModel):
 class WorkOrderCreateRequest(BaseModel):
     department: Literal["Fen İşleri", "Ulaşım", "Park ve Bahçeler"]
     title: str | None = Field(default=None, min_length=4, max_length=160)
+    priority: Literal["normal", "urgent"] = "normal"
+    due_date: str = Field(default="", pattern=r"^$|^\d{4}-\d{2}-\d{2}$")
 
 
 class WorkOrderUpdateRequest(BaseModel):
     department: Literal["Fen İşleri", "Ulaşım", "Park ve Bahçeler"] | None = None
     status: Literal["assigned", "in_progress", "completed"] | None = None
     resolution_note: str | None = Field(default=None, max_length=2000)
+    priority: Literal["normal", "urgent"] | None = None
+    due_date: str | None = Field(default=None, pattern=r"^$|^\d{4}-\d{2}-\d{2}$")
 
 
 def init_auth_db():
@@ -223,6 +227,10 @@ def init_auth_db():
                     status IN ('assigned', 'in_progress', 'completed')
                 ),
                 resolution_note TEXT NOT NULL DEFAULT '',
+                priority TEXT NOT NULL DEFAULT 'normal' CHECK (
+                    priority IN ('normal', 'urgent')
+                ),
+                due_date TEXT NOT NULL DEFAULT '',
                 created_by INTEGER NOT NULL REFERENCES users(id),
                 updated_by INTEGER NOT NULL REFERENCES users(id),
                 created_at INTEGER NOT NULL,
@@ -296,6 +304,17 @@ def init_auth_db():
                 """
             )
             connection.execute("PRAGMA foreign_keys = ON")
+        order_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(work_orders)")
+        }
+        if "priority" not in order_columns:
+            connection.execute(
+                "ALTER TABLE work_orders ADD COLUMN priority TEXT NOT NULL DEFAULT 'normal'"
+            )
+        if "due_date" not in order_columns:
+            connection.execute(
+                "ALTER TABLE work_orders ADD COLUMN due_date TEXT NOT NULL DEFAULT ''"
+            )
 
 
 def reserve_citizen_report_slot(client_host, now=None):
@@ -459,6 +478,8 @@ def work_order_rows():
                 orders.department,
                 orders.status,
                 orders.resolution_note,
+                orders.priority,
+                orders.due_date,
                 COALESCE(orders.latitude, reports.latitude) AS latitude,
                 COALESCE(orders.longitude, reports.longitude) AS longitude,
                 orders.created_at,
@@ -473,6 +494,10 @@ def work_order_rows():
                     WHEN 'assigned' THEN 0
                     WHEN 'in_progress' THEN 1
                     ELSE 2
+                END,
+                CASE orders.priority
+                    WHEN 'urgent' THEN 0
+                    ELSE 1
                 END,
                 orders.updated_at DESC
             """
@@ -1135,15 +1160,17 @@ def create_work_order(
             connection.execute(
                 """
                 INSERT INTO work_orders (
-                    id, report_id, title, department, status, created_by,
-                    updated_by, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, 'assigned', ?, ?, ?, ?)
+                    id, report_id, title, department, status, priority, due_date,
+                    created_by, updated_by, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, 'assigned', ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     work_order_id,
                     report_id,
                     title,
                     payload.department,
+                    payload.priority,
+                    payload.due_date,
                     user["id"],
                     user["id"],
                     now,
@@ -1165,7 +1192,13 @@ def create_work_order(
             )
     except sqlite3.IntegrityError as error:
         raise HTTPException(status_code=409, detail="Bu bildirim için iş emri zaten oluşturulmuş") from error
-    return {"id": work_order_id, "report_id": report_id, "status": "assigned"}
+    return {
+        "id": work_order_id,
+        "report_id": report_id,
+        "status": "assigned",
+        "priority": payload.priority,
+        "due_date": payload.due_date,
+    }
 
 
 @app.post("/api/detections/{detection_id}/work-orders", status_code=201)
@@ -1213,9 +1246,9 @@ def create_finding_work_order(
                 """
                 INSERT INTO work_orders (
                     id, source_type, report_id, detection_id, image, class_name,
-                    latitude, longitude, title, department, status, created_by,
-                    updated_by, created_at, updated_at
-                ) VALUES (?, 'finding', NULL, ?, ?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?, ?)
+                    latitude, longitude, title, department, status, priority, due_date,
+                    created_by, updated_by, created_at, updated_at
+                ) VALUES (?, 'finding', NULL, ?, ?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     work_order_id,
@@ -1226,6 +1259,8 @@ def create_finding_work_order(
                     point.get("longitude"),
                     title,
                     payload.department,
+                    payload.priority,
+                    payload.due_date,
                     user["id"],
                     user["id"],
                     now,
@@ -1250,12 +1285,83 @@ def create_finding_work_order(
         "title": title,
         "department": payload.department,
         "status": "assigned",
+        "priority": payload.priority,
+        "due_date": payload.due_date,
     }
 
 
 @app.get("/api/work-orders")
 def list_work_orders(user: dict = Depends(require_user)):
     return work_order_rows()
+
+
+@app.get("/api/work-orders/export.csv")
+def export_work_orders_csv(
+    status: str = "all",
+    source_type: str = "all",
+    bbox: str | None = None,
+    user: dict = Depends(require_user),
+):
+    rows = work_order_rows()
+    if status != "all":
+        rows = [row for row in rows if row["status"] == status]
+    if source_type != "all":
+        rows = [row for row in rows if row["source_type"] == source_type]
+    if bbox:
+        west, south, east, north = parse_map_bounds(bbox)
+        rows = [
+            row for row in rows
+            if row["latitude"] is not None
+            and row["longitude"] is not None
+            and west <= row["longitude"] <= east
+            and south <= row["latitude"] <= north
+        ]
+
+    priority_labels = {"normal": "Normal", "urgent": "Acil"}
+    status_labels = {
+        "assigned": "Atandı",
+        "in_progress": "Çalışma sürüyor",
+        "completed": "Tamamlandı",
+    }
+    source_labels = {
+        "finding": "Model bulgusu",
+        "citizen_report": "Vatandaş bildirimi",
+    }
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow([
+        "İş emri no", "Kaynak", "Başlık", "Sorumlu birim", "Öncelik",
+        "Durum", "Hedef tarih", "Enlem", "Boylam", "Kayıt",
+        "Açıklama", "Saha notu", "Oluşturma", "Güncelleme",
+    ])
+    for row in rows:
+        record_ref = (
+            Path(row["image"]).name
+            if row["source_type"] == "finding"
+            else (row.get("report_id") or "")
+        )
+        description = row.get("report_description") or row.get("class_name") or ""
+        writer.writerow([
+            row["id"][:8].upper(),
+            source_labels.get(row["source_type"], row["source_type"]),
+            row["title"],
+            row["department"],
+            priority_labels.get(row.get("priority", "normal"), "Normal"),
+            status_labels.get(row["status"], row["status"]),
+            row.get("due_date") or "",
+            row["latitude"] if row["latitude"] is not None else "",
+            row["longitude"] if row["longitude"] is not None else "",
+            record_ref,
+            description,
+            row["resolution_note"],
+            time.strftime("%Y-%m-%d %H:%M", time.localtime(row["created_at"])),
+            time.strftime("%Y-%m-%d %H:%M", time.localtime(row["updated_at"])),
+        ])
+    return Response(
+        content="\ufeff" + buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="duzce_is_emirleri.csv"'},
+    )
 
 
 @app.patch("/api/work-orders/{work_order_id}")
@@ -1274,7 +1380,7 @@ def update_work_order(
     with sqlite3.connect(AUTH_DB_PATH) as connection:
         connection.row_factory = sqlite3.Row
         order = connection.execute(
-            "SELECT department, status, resolution_note FROM work_orders WHERE id = ?",
+            "SELECT department, status, resolution_note, priority, due_date FROM work_orders WHERE id = ?",
             (work_order_id,),
         ).fetchone()
         if order is None:
@@ -1282,15 +1388,38 @@ def update_work_order(
         department = updates.get("department", order["department"])
         status = updates.get("status", order["status"])
         resolution_note = updates.get("resolution_note", order["resolution_note"])
+        priority = updates.get("priority", order["priority"])
+        due_date = updates.get("due_date", order["due_date"])
+        if status == "completed" and not resolution_note.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="İş emri tamamlandı olarak işaretlenirken çözüm / saha notu girilmelidir",
+            )
         connection.execute(
             """
             UPDATE work_orders
-            SET department = ?, status = ?, resolution_note = ?, updated_by = ?, updated_at = ?
+            SET department = ?, status = ?, resolution_note = ?, priority = ?,
+                due_date = ?, updated_by = ?, updated_at = ?
             WHERE id = ?
             """,
-            (department, status, resolution_note.strip(), user["id"], now, work_order_id),
+            (
+                department,
+                status,
+                resolution_note.strip(),
+                priority,
+                due_date,
+                user["id"],
+                now,
+                work_order_id,
+            ),
         )
-        if department != order["department"] or status != order["status"] or "resolution_note" in updates:
+        if (
+            department != order["department"]
+            or status != order["status"]
+            or priority != order["priority"]
+            or due_date != order["due_date"]
+            or "resolution_note" in updates
+        ):
             connection.execute(
                 """
                 INSERT INTO work_order_events (
@@ -1314,6 +1443,8 @@ def update_work_order(
         "department": department,
         "status": status,
         "resolution_note": resolution_note.strip(),
+        "priority": priority,
+        "due_date": due_date,
         "updated_at": now,
     }
 

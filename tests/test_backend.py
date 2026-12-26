@@ -49,6 +49,7 @@ def test_api_has_expected_routes():
     assert "/api/citizen-reports/{report_id}/work-orders" in paths
     assert "/api/detections/{detection_id}/work-orders" in paths
     assert "/api/work-orders" in paths
+    assert "/api/work-orders/export.csv" in paths
     assert "/api/work-orders/{work_order_id}" in paths
 
 
@@ -814,16 +815,24 @@ def test_approved_finding_creates_work_order_once_and_can_be_updated(monkeypatch
 
     created = backend_main.create_finding_work_order(
         "approved-obstacle",
-        backend_main.WorkOrderCreateRequest(department="Ulaşım"),
+        backend_main.WorkOrderCreateRequest(
+            department="Ulaşım",
+            priority="urgent",
+            due_date="2026-12-31",
+        ),
         user=reviewer,
     )
     assert created["source_type"] == "finding"
     assert created["detection_id"] == "approved-obstacle"
     assert created["title"] == "Kaldırım geçiş engeli saha incelemesi"
     assert created["status"] == "assigned"
+    assert created["priority"] == "urgent"
+    assert created["due_date"] == "2026-12-31"
 
     rows = backend_main.work_order_rows()
     assert len(rows) == 1
+    assert rows[0]["priority"] == "urgent"
+    assert rows[0]["due_date"] == "2026-12-31"
     assert rows[0]["source_type"] == "finding"
     assert rows[0]["report_id"] is None
     assert rows[0]["detection_id"] == "approved-obstacle"
@@ -871,15 +880,59 @@ def test_approved_finding_creates_work_order_once_and_can_be_updated(monkeypatch
             department="Fen İşleri",
             status="in_progress",
             resolution_note="Saha ekibi yönlendirildi.",
+            priority="normal",
+            due_date="2027-01-15",
         ),
         user=reviewer,
     )
     assert updated["department"] == "Fen İşleri"
     assert updated["status"] == "in_progress"
+    assert updated["priority"] == "normal"
+    assert updated["due_date"] == "2027-01-15"
     assert backend_main.work_order_rows()[0]["resolution_note"] == "Saha ekibi yönlendirildi."
+    assert backend_main.work_order_rows()[0]["priority"] == "normal"
+
+    with pytest.raises(HTTPException) as missing_note:
+        backend_main.update_work_order(
+            created["id"],
+            backend_main.WorkOrderUpdateRequest(status="completed", resolution_note=""),
+            user=reviewer,
+        )
+    assert missing_note.value.status_code == 400
+
+    csv_text = backend_main.export_work_orders_csv(
+        status="in_progress",
+        source_type="finding",
+        bbox="31.0,40.7,31.3,40.9",
+        user=reviewer,
+    ).body.decode("utf-8-sig")
+    assert "Kaldırım geçiş engeli saha incelemesi" in csv_text
+    assert "Çalışma sürüyor" in csv_text
+    assert "Normal" in csv_text
+    assert "2027-01-15" in csv_text
+    assert "duzce_is_emirleri.csv" in backend_main.export_work_orders_csv(
+        status="in_progress", user=reviewer
+    ).headers["Content-Disposition"]
+
+    completed = backend_main.update_work_order(
+        created["id"],
+        backend_main.WorkOrderUpdateRequest(status="completed", resolution_note="Rampa yapıldı."),
+        user=reviewer,
+    )
+    assert completed["status"] == "completed"
+    assert completed["resolution_note"] == "Rampa yapıldı."
+    assert "Kaldırım geçiş engeli saha incelemesi" not in backend_main.export_work_orders_csv(
+        status="in_progress",
+        user=reviewer,
+    ).body.decode("utf-8-sig")
+    assert "Kaldırım geçiş engeli saha incelemesi" in backend_main.export_work_orders_csv(
+        status="completed",
+        user=reviewer,
+    ).body.decode("utf-8-sig")
+
     with sqlite3.connect(database) as connection:
         event_count = connection.execute("SELECT COUNT(*) FROM work_order_events").fetchone()[0]
-    assert event_count == 2
+    assert event_count == 3
 
 
 def test_legacy_work_order_schema_is_migrated_without_losing_report_orders(monkeypatch, tmp_path):
@@ -957,7 +1010,7 @@ def test_legacy_work_order_schema_is_migrated_without_losing_report_orders(monke
     with sqlite3.connect(database) as connection:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(work_orders)")}
         foreign_key_issues = connection.execute("PRAGMA foreign_key_check").fetchall()
-    assert {"source_type", "report_id", "detection_id", "image", "class_name", "latitude", "longitude"} <= columns
+    assert {"source_type", "report_id", "detection_id", "image", "class_name", "latitude", "longitude", "priority", "due_date"} <= columns
     assert foreign_key_issues == []
     rows = backend_main.work_order_rows()
     assert len(rows) == 1
@@ -967,6 +1020,8 @@ def test_legacy_work_order_schema_is_migrated_without_losing_report_orders(monke
     assert rows[0]["detection_id"] is None
     assert rows[0]["latitude"] == 40.84
     assert rows[0]["longitude"] == 31.16
+    assert rows[0]["priority"] == "normal"
+    assert rows[0]["due_date"] == ""
     assert rows[0]["report_category"] == "obstacle"
     with sqlite3.connect(database) as connection:
         event_count = connection.execute("SELECT COUNT(*) FROM work_order_events").fetchone()[0]

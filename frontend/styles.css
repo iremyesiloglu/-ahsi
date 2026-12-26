@@ -369,6 +369,14 @@ textarea {
 .area-analysis thead { color: var(--muted); background: #f7f9f8; }
 .area-analysis th:first-child, .area-analysis td:first-child { text-align: left; }
 .area-analysis tbody th { font-weight: 600; }
+.area-analysis-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.area-analysis-actions button { min-height: 32px; padding: 6px 11px; font-size: 10px; }
+.priority-finding-list { display: grid; gap: 8px; max-height: 380px; overflow-y: auto; padding-right: 3px; }
+.priority-finding-card { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.priority-finding-card img { width: 78px; height: 58px; border-radius: 6px; object-fit: cover; background: var(--background); }
+.priority-finding-card p { margin: 3px 0 0; color: var(--muted); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.priority-finding-card .workflow-status { margin-left: 4px; }
+.priority-finding-card button { min-height: 30px; padding: 5px 10px; font-size: 10px; }
 .map-attribution { margin: 5px 0 0; color: var(--muted); font-size: 10px; }
 .map-attribution a { color: inherit; }
 .route-safety-note { margin: 10px 0 0; color: #76521f; font-size: 11px; line-height: 1.5; }
@@ -417,6 +425,22 @@ textarea {
 .workflow-actions button, .work-order-create-form button, .work-order-update-form button { padding: 7px 10px; }
 .work-order-create-form, .work-order-update-form { display: grid; gap: 7px; padding-top: 8px; border-top: 1px solid var(--line); }
 .work-order-create-form label, .work-order-update-form label { margin-bottom: -3px; }
+.work-order-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; align-items: start; }
+.work-order-form-row > div { display: grid; gap: 4px; min-width: 0; }
+.work-order-form-row label { margin-bottom: 0; }
+.work-order-board-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
+.work-order-board-heading h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
+.work-order-board-heading a { color: var(--blue); font-size: 10px; font-weight: 700; white-space: nowrap; }
+.work-order-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.filter-chip { min-height: 28px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 20px; color: var(--muted); background: #fff; font-size: 10px; font-weight: 700; }
+.filter-chip.active, .filter-chip[aria-pressed="true"] { border-color: var(--blue); color: var(--blue-dark); background: var(--blue-soft); }
+.work-order-source-filter { margin: 0 0 4px; font-size: 10px; }
+#workOrderSourceFilter { margin-bottom: 10px; font-size: 11px; }
+.work-order-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--muted); font-size: 10px; }
+.work-order-meta strong { color: var(--ink); }
+.priority-badge { padding: 2px 7px; border-radius: 20px; color: var(--blue-dark); background: var(--blue-soft); font-size: 9px; font-weight: 700; }
+.priority-badge.priority-urgent { color: #a63e32; background: var(--high-soft); }
+.workflow-card.priority-urgent { border-left: 4px solid var(--high); }
 .work-order-update-form small { margin: 0; }
 .pending-work-orders { display: grid; gap: 9px; margin-top: 14px; padding: 14px; border: 1px solid #cfe2df; border-radius: 10px; background: #f7fbfa; }
 .pending-work-orders h3 { margin: 0; font-size: 13px; }
@@ -466,6 +490,9 @@ textarea {
   .right-panel { grid-column: auto; display: flex; }
   .approved-report { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
   .workflow-grid { grid-template-columns: 1fr; }
+  .priority-finding-card { grid-template-columns: 62px minmax(0, 1fr) auto; }
+  .priority-finding-card img { width: 62px; height: 48px; }
+  .work-order-form-row { grid-template-columns: 1fr; }
   .recommendation-grid { grid-template-columns: 1fr; }
   .workflow-panel > .panel-heading { align-items: flex-start; }
   .user-create-form { grid-template-columns: 1fr 1fr; }

@@ -56,6 +56,10 @@ const workOrderStatusLabels = {
 };
 
 const workOrderDepartments = ["Fen İşleri", "Ulaşım", "Park ve Bahçeler"];
+const workOrderPriorityLabels = {
+  normal: "Normal",
+  urgent: "Acil",
+};
 const suggestedDepartmentByCategory = {
   missing_ramp: "Fen İşleri",
   obstacle: "Ulaşım",
@@ -82,6 +86,9 @@ let currentUser = null;
 let citizenReports = [];
 let workOrders = [];
 let pendingWorkOrderFindings = [];
+let regionFindings = [];
+let workOrderStatusFilter = "all";
+let workOrderSourceFilter = "all";
 let inferenceRunning = false;
 let regionInferenceRunning = false;
 
@@ -357,6 +364,8 @@ function updateFindingWorkOrderControls(detection) {
   if (departmentSelect.dataset.detectionId !== detection.id) {
     departmentSelect.value = suggested;
     departmentSelect.dataset.detectionId = detection.id;
+    document.querySelector("#findingPriority").value = "normal";
+    document.querySelector("#findingDueDate").value = "";
   }
 }
 
@@ -507,6 +516,63 @@ async function loadReviewSummary() {
         </tr>
       `)
       .join("");
+  }
+  await loadRegionFindings();
+}
+
+async function loadRegionFindings() {
+  const section = document.querySelector("#priorityFindings");
+  const list = document.querySelector("#priorityFindingList");
+  const count = document.querySelector("#priorityFindingCount");
+  if (!selectedRegionBounds) {
+    regionFindings = [];
+    section.hidden = true;
+    list.innerHTML = "";
+    count.textContent = "0";
+    return;
+  }
+  section.hidden = false;
+  const params = addRegionBounds(new URLSearchParams({
+    class_name: "Tümü",
+    confidence: confidence.value,
+    review_status: "all",
+    accessibility_impact: "all",
+  }));
+  try {
+    const records = await fetchJson(`/api/images?${params}`);
+    const impactRank = { high: 0, medium: 1, info: 2 };
+    const statusRank = { pending: 0, approved: 1 };
+    regionFindings = records
+      .flatMap((record) => record.detections
+        .filter((detection) => detection.class_id !== 0 && detection.review_status !== "false_positive")
+        .map((detection) => ({
+          ...detection,
+          image: record.image,
+          imageName: (record.image || "").split("/").pop(),
+        })))
+      .sort((a, b) =>
+        (impactRank[a.accessibility_impact] ?? 9) - (impactRank[b.accessibility_impact] ?? 9)
+        || (statusRank[a.review_status] ?? 9) - (statusRank[b.review_status] ?? 9)
+        || Number(b.confidence) - Number(a.confidence));
+    count.textContent = regionFindings.length;
+    list.innerHTML = regionFindings.length
+      ? regionFindings.map((item) => `
+        <article class="priority-finding-card">
+          <img src="/${escapeHtml(item.image)}" alt="" loading="lazy">
+          <div>
+            <div class="workflow-card-heading">
+              <strong>${escapeHtml(classLabels[item.class_name] ?? item.class_name)}</strong>
+              <span class="workflow-status">${escapeHtml(statusLabels[item.review_status] ?? "İncelenecek")}</span>
+            </div>
+            <p>${escapeHtml(item.imageName)} · %${Math.round(Number(item.confidence) * 100)} güven · <span class="impact-${escapeHtml(item.accessibility_impact)}">${escapeHtml(impactLabels[item.accessibility_impact] ?? item.accessibility_impact)}</span></p>
+          </div>
+          <button class="button-secondary" type="button" data-open-finding-image="${escapeHtml(item.image)}" data-finding-id="${escapeHtml(item.id)}">İncele</button>
+        </article>
+      `).join("")
+      : '<p class="empty-report">Bu alanda henüz sorun bulgusu yok. Analiz edilmemiş kareler için “Seçili bölgeyi analiz et” düğmesine basın; bulunan sorunlar burada öncelik sırasına göre listelenir.</p>';
+  } catch (error) {
+    section.hidden = false;
+    list.innerHTML = `<p class="empty-report">Bölge bulguları yüklenemedi: ${escapeHtml(error.message)}</p>`;
   }
 }
 
@@ -736,7 +802,7 @@ async function initializeGeoMap() {
   }
 }
 
-async function openMapImage(imagePath) {
+async function openMapImage(imagePath, detectionId = null) {
   classFilter.value = "Tümü";
   impactFilter.value = "all";
   statusFilter.value = "all";
@@ -750,6 +816,9 @@ async function openMapImage(imagePath) {
       return;
     }
     imageIndex = index;
+    selectedDetectionId = detectionId && images[index].detections.some((item) => item.id === detectionId)
+      ? detectionId
+      : null;
     await renderImage();
     document.querySelector(".canvas-panel").scrollIntoView({ behavior: "auto", block: "start" });
   } catch (error) {
@@ -767,6 +836,18 @@ function focusWorkOrder(orderId) {
   card.scrollIntoView({ behavior: "auto", block: "center" });
   card.classList.add("workflow-card-highlight");
   window.setTimeout(() => card.classList.remove("workflow-card-highlight"), 1800);
+}
+
+function workOrderPriorityOptionsHtml(selected = "normal") {
+  return Object.entries(workOrderPriorityLabels)
+    .map(([value, label]) => `<option value="${value}" ${value === selected ? "selected" : ""}>${escapeHtml(label)}</option>`)
+    .join("");
+}
+
+function formatDueDate(value) {
+  if (!value) return "Belirtilmedi";
+  const [year, month, day] = value.split("-");
+  return year && month && day ? `${day}.${month}.${year}` : value;
 }
 
 async function openCitizenReport(reportId) {
@@ -823,6 +904,16 @@ function renderCitizenReports() {
             <select id="department-${escapeHtml(report.id)}" name="department" required>
               ${workOrderDepartments.map((department) => `<option value="${escapeHtml(department)}" ${department === suggestedDepartment ? "selected" : ""}>${escapeHtml(department)}</option>`).join("")}
             </select>
+            <div class="work-order-form-row">
+              <div>
+                <label for="priority-${escapeHtml(report.id)}">Öncelik</label>
+                <select id="priority-${escapeHtml(report.id)}" name="priority">${workOrderPriorityOptionsHtml()}</select>
+              </div>
+              <div>
+                <label for="due-${escapeHtml(report.id)}">Hedef tarih</label>
+                <input id="due-${escapeHtml(report.id)}" name="due_date" type="date">
+              </div>
+            </div>
             <button class="primary-button" type="submit">İş emri oluştur</button>
           </form>
           ${report.status === "new" ? `
@@ -865,9 +956,26 @@ function renderCitizenReports() {
 
 function renderWorkOrders() {
   const canManage = currentUser?.role === "admin" || currentUser?.role === "reviewer";
-  document.querySelector("#workOrderList").innerHTML = workOrders.length
-    ? workOrders.map((order) => {
+  const filteredOrders = workOrders.filter((order) =>
+    (workOrderStatusFilter === "all" || order.status === workOrderStatusFilter)
+    && (workOrderSourceFilter === "all" || order.source_type === workOrderSourceFilter)
+  );
+  document.querySelector("#workOrderCount").textContent = filteredOrders.length;
+  document.querySelector("#workOrderSourceFilter").value = workOrderSourceFilter;
+  const exportParams = addRegionBounds(new URLSearchParams({
+    status: workOrderStatusFilter,
+    source_type: workOrderSourceFilter,
+  }));
+  document.querySelector("#workOrderCsvExport").href = `/api/work-orders/export.csv?${exportParams}`;
+  for (const chip of document.querySelectorAll("#workOrderStatusTabs [data-order-status]")) {
+    const active = chip.dataset.orderStatus === workOrderStatusFilter;
+    chip.classList.toggle("active", active);
+    chip.setAttribute("aria-pressed", String(active));
+  }
+  document.querySelector("#workOrderList").innerHTML = filteredOrders.length
+    ? filteredOrders.map((order) => {
       const isFinding = order.source_type === "finding";
+      const priority = order.priority ?? "normal";
       const imageName = isFinding ? (order.image || "").split("/").pop() : "";
       const description = isFinding
         ? `${escapeHtml(classLabels[order.class_name] ?? order.class_name)} · ${escapeHtml(imageName)}`
@@ -882,10 +990,15 @@ function renderWorkOrders() {
         ? `<button class="button-secondary" type="button" data-open-order-image="${escapeHtml(order.image)}">Kareyi incele</button>`
         : "";
       return `
-      <article class="workflow-card" id="work-order-${escapeHtml(order.id)}">
+      <article class="workflow-card priority-${escapeHtml(priority)}" id="work-order-${escapeHtml(order.id)}">
         <div class="workflow-card-heading">
           <strong>${escapeHtml(order.title)}</strong>
           <span class="workflow-status">${escapeHtml(workOrderStatusLabels[order.status] ?? order.status)}</span>
+        </div>
+        <div class="work-order-meta">
+          <span>No: <strong>${escapeHtml(order.id.slice(0, 8).toUpperCase())}</strong></span>
+          <span class="priority-badge priority-${escapeHtml(priority)}">${escapeHtml(workOrderPriorityLabels[priority] ?? "Normal")} öncelik</span>
+          <span>Hedef: ${escapeHtml(formatDueDate(order.due_date))}</span>
         </div>
         <p>${description}</p>
         <p class="report-description">${source}</p>
@@ -896,6 +1009,18 @@ function renderWorkOrders() {
           <select id="order-department-${escapeHtml(order.id)}" name="department" ${canManage ? "" : "disabled"}>
             ${workOrderDepartments.map((department) => `<option value="${escapeHtml(department)}" ${order.department === department ? "selected" : ""}>${escapeHtml(department)}</option>`).join("")}
           </select>
+          <div class="work-order-form-row">
+            <div>
+              <label for="order-priority-${escapeHtml(order.id)}">Öncelik</label>
+              <select id="order-priority-${escapeHtml(order.id)}" name="priority" ${canManage ? "" : "disabled"}>
+                ${workOrderPriorityOptionsHtml(priority)}
+              </select>
+            </div>
+            <div>
+              <label for="order-due-${escapeHtml(order.id)}">Hedef tarih</label>
+              <input id="order-due-${escapeHtml(order.id)}" name="due_date" type="date" value="${escapeHtml(order.due_date || "")}" ${canManage ? "" : "disabled"}>
+            </div>
+          </div>
           <label for="order-status-${escapeHtml(order.id)}">Çözüm durumu</label>
           <select id="order-status-${escapeHtml(order.id)}" name="status" ${canManage ? "" : "disabled"}>
             ${Object.entries(workOrderStatusLabels).map(([status, label]) => `<option value="${status}" ${order.status === status ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
@@ -908,6 +1033,8 @@ function renderWorkOrders() {
       </article>
     `;
     }).join("")
+    : workOrders.length
+    ? '<p class="empty-report">Seçilen durum veya kaynağa uygun iş emri yok.</p>'
     : `
       <div class="empty-workflow">
         <p class="report-description">Henüz iş emri oluşturulmadı. Haritadan alan seçip analiz ettikten sonra ilk sorun bulgusunun iş emrini doğrudan oluşturabilir veya onaylı bulgular kuyruğundan iş emri açabilirsiniz.</p>
@@ -939,12 +1066,20 @@ function renderPendingWorkOrders() {
         ${canManage ? `
           <form class="pending-work-order-form" data-detection-id="${escapeHtml(item.id)}">
             <label for="pending-department-${escapeHtml(item.id)}">Sorumlu birim</label>
-            <div class="pending-work-order-row">
-              <select id="pending-department-${escapeHtml(item.id)}" name="department" required>
-                ${workOrderDepartments.map((department) => `<option value="${escapeHtml(department)}" ${department === suggested ? "selected" : ""}>${escapeHtml(department)}</option>`).join("")}
-              </select>
-              <button class="primary-button" type="submit">İş emri oluştur</button>
+            <select id="pending-department-${escapeHtml(item.id)}" name="department" required>
+              ${workOrderDepartments.map((department) => `<option value="${escapeHtml(department)}" ${department === suggested ? "selected" : ""}>${escapeHtml(department)}</option>`).join("")}
+            </select>
+            <div class="work-order-form-row">
+              <div>
+                <label for="pending-priority-${escapeHtml(item.id)}">Öncelik</label>
+                <select id="pending-priority-${escapeHtml(item.id)}" name="priority">${workOrderPriorityOptionsHtml()}</select>
+              </div>
+              <div>
+                <label for="pending-due-${escapeHtml(item.id)}">Hedef tarih</label>
+                <input id="pending-due-${escapeHtml(item.id)}" name="due_date" type="date">
+              </div>
             </div>
+            <button class="primary-button" type="submit">İş emri oluştur</button>
           </form>` : '<span class="report-description">İş emri oluşturmak için yönetici veya incelemeci yetkisi gerekir.</span>'}
       </article>
     `;
@@ -1024,8 +1159,11 @@ document.querySelector("#citizenReportList").addEventListener("submit", async (e
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         department: values.get("department"),
+        priority: values.get("priority") || "normal",
+        due_date: values.get("due_date") || "",
       }),
     });
+    hideNotice();
     await Promise.all([loadWorkflowData(), reloadGeoPoints()]);
   } catch (error) {
     showNotice(`İş emri oluşturulamadı. ${error.message}`);
@@ -1054,26 +1192,97 @@ document.querySelector("#workOrderList").addEventListener("submit", async (event
   if (!form) return;
   event.preventDefault();
   const values = new FormData(form);
+  const status = values.get("status");
+  const resolutionNote = String(values.get("resolution_note") || "");
+  if (status === "completed" && !resolutionNote.trim()) {
+    showNotice("İş emri Tamamlandı olarak kaydedilirken çözüm / saha notu girilmelidir.");
+    form.querySelector('textarea[name="resolution_note"]')?.focus();
+    return;
+  }
   try {
     await fetchJson(`/api/work-orders/${encodeURIComponent(form.dataset.workOrderId)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         department: values.get("department"),
-        status: values.get("status"),
-        resolution_note: values.get("resolution_note"),
+        status,
+        resolution_note: resolutionNote,
+        priority: values.get("priority") || "normal",
+        due_date: values.get("due_date") || "",
       }),
     });
+    hideNotice();
     await loadWorkflowData();
   } catch (error) {
     showNotice(`İş emri güncellenemedi. ${error.message}`);
   }
 });
 
+document.querySelector("#workOrderStatusTabs").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-order-status]");
+  if (!button) return;
+  workOrderStatusFilter = button.dataset.orderStatus;
+  renderWorkOrders();
+});
+
+document.querySelector("#workOrderSourceFilter").addEventListener("change", (event) => {
+  workOrderSourceFilter = event.target.value;
+  renderWorkOrders();
+});
+
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-focus-work-order]");
   if (!button) return;
   focusWorkOrder(button.dataset.focusWorkOrder);
+});
+
+document.querySelector("#priorityFindingList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-open-finding-image]");
+  if (!button) return;
+  void openMapImage(button.dataset.openFindingImage, button.dataset.findingId);
+});
+
+document.querySelector("#downloadAreaSummary").addEventListener("click", async () => {
+  const params = addRegionBounds(new URLSearchParams({ confidence: confidence.value }));
+  try {
+    const summary = await fetchJson(`/api/review/summary?${params}`);
+    const rows = [["Kapsam", "Güven eşiği", "Bulgu sınıfı", "Toplam", "Onaylı", "Bekleyen", "Hatalı"]];
+    for (const [className, counts] of Object.entries(summary.by_class)) {
+      if (!counts.total) continue;
+      rows.push([
+        "Seçili bölge",
+        Number(confidence.value).toFixed(2),
+        classLabels[className] ?? className,
+        counts.total,
+        counts.approved,
+        counts.pending,
+        counts.false_positive,
+      ]);
+    }
+    rows.push([
+      "TOPLAM",
+      Number(confidence.value).toFixed(2),
+      "Tüm sınıflar",
+      summary.total,
+      summary.approved,
+      summary.pending,
+      summary.false_positive,
+    ]);
+    const csv = rows.map((row) => row.map((cell) => {
+      const text = String(cell ?? "");
+      return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    }).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "duzce_bolge_tarama_ozeti.csv";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    showNotice(`Tarama özeti indirilemedi. ${error.message}`);
+  }
 });
 
 document.querySelector("#pendingWorkOrderList").addEventListener("click", (event) => {
@@ -1091,13 +1300,17 @@ document.querySelector("#pendingWorkOrderList").addEventListener("submit", async
   submitButton.disabled = true;
   result.textContent = "İş emri oluşturuluyor…";
   try {
+    const values = new FormData(form);
     const order = await fetchJson(`/api/detections/${encodeURIComponent(form.dataset.detectionId)}/work-orders`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        department: new FormData(form).get("department"),
+        department: values.get("department"),
+        priority: values.get("priority") || "normal",
+        due_date: values.get("due_date") || "",
       }),
     });
+    hideNotice();
     await Promise.all([loadWorkflowData(), reloadGeoPoints()]);
     result.innerHTML = `İş emri oluşturuldu: ${escapeHtml(order.title)} · ${escapeHtml(order.department)}. ${workOrderInlineLink(order)}`;
   } catch (error) {
@@ -1135,8 +1348,11 @@ document.querySelector("#findingWorkOrderForm").addEventListener("submit", async
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         department: document.querySelector("#findingDepartment").value,
+        priority: document.querySelector("#findingPriority").value,
+        due_date: document.querySelector("#findingDueDate").value || "",
       }),
     });
+    hideNotice();
     await Promise.all([
       loadImages(),
       loadApprovedReports(),

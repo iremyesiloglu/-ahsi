@@ -135,8 +135,13 @@ dosyasındadır ve güven eşiği değiştirilince yeniden hesaplanmaz.
    alandaki analiz edilmemiş kare sayısını gösterir ve yalnızca admin/reviewer
    rolüne açıktır. Analiz paketler hâlinde ilerler; bittiğinde ilk sorun bulgusu
    açılıp otomatik seçilir, harita noktaları, özetler ve raporlar güncellenir.
-   Sağ paneldeki **İş emri** bölümünde sorumlu birim seçilip **İş emri oluştur**
-   düğmesine doğrudan basılabilir; iş emri oluşturulunca bulgu otomatik onaylanır.
+   Haritanın altında yüksek etki önce olacak şekilde sıralanan **Öncelikli bulgu
+   kuyruğu** listelenir; hatalı tespit olarak işaretlenenler bu listede görünmez.
+   **İncele** düğmesi bulgunun karesini sağ panelde açar. Seçili alanın sınıf
+   dağılımı **Tarama özetini CSV indir** ile dışa aktarılabilir.
+   Sağ paneldeki **İş emri** bölümünde sorumlu birim, öncelik (Normal/Acil) ve
+   hedef tarih seçilip **İş emri oluştur** düğmesine doğrudan basılabilir; iş emri
+   oluşturulunca bulgu otomatik onaylanır.
 4. Bir harita noktasına tıklayarak veya önceki/sonraki düğmeleriyle sokak karesini
    ve model tespitlerini inceler. Yetkili incelemeci bulguyu onaylayabilir, hatalı
    olarak işaretleyebilir veya bekletebilir. Hatalı tespitler sorun sayımına ve
@@ -172,14 +177,20 @@ doğrulanmış belediye envanteri değil prototip veri kümesidir.
   görünür. İş emri açıldıktan sonra **Atandı → Çalışma sürüyor → Tamamlandı**
   akışı, sorumlu birim ve saha notu aynı iş emri kartından güncellenir.
 - İş emri **Atandı**, **Çalışma sürüyor** veya **Tamamlandı** durumuna alınabilir;
-  birim değişiklikleri ve çözüm/saha notu güncellenir, değişiklik olayları SQLite'ta
-  kaydedilir. Vatandaş bildirim noktaları belediye haritasında mavi gösterilir.
+  birim, öncelik, hedef tarih ve çözüm/saha notu güncellenir, değişiklik olayları
+  SQLite'ta kaydedilir. **Tamamlandı** seçilirken çözüm/saha notu zorunludur.
+  Vatandaş bildirim noktaları belediye haritasında mavi gösterilir.
+- İş emirleri panosunda durum sekmeleri (**Tümü / Açık / Devam ediyor /
+  Tamamlandı**) ve kaynak filtresi (**Model bulgusu / Vatandaş bildirimi**)
+  kullanılabilir; kartlarda iş emri numarası, öncelik, hedef tarih, sorumlu birim
+  ve durum görünür. Seçili filtre ve harita alanına göre
+  **İş emirlerini CSV indir** (`/api/work-orders/export.csv`) çıktısı alınabilir.
 - Model bulgusundan açılan iş emirleri de aynı listede görünür: kaynak türü
   `finding`, ilgili tespit, görsel ve sınıf bilgisi, koordinat ve **Kareyi incele**
   bağlantısı taşır. Başlık sınıfa göre otomatik belirlenir (ör. `obstacle` için
-  "Kaldırım geçiş engeli saha incelemesi"); birim, durum ve saha notu vatandaş
-  bildirimi iş emirleriyle aynı karttan güncellenir. Eski veritabanları sunucu
-  açılışında otomatik yeni şemaya taşınır.
+  "Kaldırım geçiş engeli saha incelemesi"); birim, durum, öncelik, hedef tarih ve
+  saha notu vatandaş bildirimi iş emirleriyle aynı karttan güncellenir. Eski
+  veritabanları sunucu açılışında otomatik yeni şemaya taşınır.
 - Onaylanan sorun bulguları ana sayfadaki **İş emri bekleyen onaylı bulgular**
   listesinde toplanır; haritada alan seçiliyse liste yalnızca o alandaki bulguları
   gösterir. Kuyruktan **Kareyi incele** ile kare açılabilir veya sorumlu birim

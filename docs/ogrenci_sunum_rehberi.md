@@ -84,13 +84,18 @@ iyileştirmez; eğitim için ayrıca insan tarafından etiketlenmeleri gerekir.
    kareleri işler, sonuçları `results/inference_results.json` dosyasına ekler ve
    kalan kare sayısını döndürür. Arayüz kalan kare kalmayıncaya kadar paketleri
    sırayla ister ve ilerlemeyi üst bildirim alanında gösterir.
-5. Analiz bitince ilk sorun bulgusu açılıp otomatik seçilir. Sağ paneldeki
-   **İş emri** bölümünde sorumlu birim seçilip **İş emri oluştur** düğmesine
-   doğrudan basılabilir; iş emri oluşturulunca bulgu otomatik onaylanır. Önce
-   **Onayla** ile onaylanan sorun bulguları ana sayfadaki **İş emri bekleyen
+5. Analiz bitince ilk sorun bulgusu açılıp otomatik seçilir. Haritanın altında
+   yüksek etki önce olacak şekilde sıralanan **Öncelikli bulgu kuyruğu** görünür;
+   **İncele** düğmesi kareyi sağ panelde açar. Hatalı tespit olarak işaretlenen
+   bulgular bu listeden çıkar. Seçili alanın sınıf dağılımı **Tarama özetini CSV
+   indir** düğmesiyle indirilebilir. Sağ paneldeki **İş emri** bölümünde sorumlu
+   birim, öncelik (Normal/Acil) ve hedef tarih seçilip **İş emri oluştur**
+   düğmesine doğrudan basılabilir; iş emri oluşturulunca bulgu otomatik onaylanır.
+   Önce **Onayla** ile onaylanan sorun bulguları ana sayfadaki **İş emri bekleyen
    onaylı bulgular** listesinde toplanır; kullanıcı buradan kareyi açabilir veya
-   sorumlu birimi seçip aynı sayfada iş emri oluşturabilir. Analizi çalıştırmak
-   bulguyu kendiliğinden onaylamaz; onay yalnızca kullanıcı işlemiyle olur.
+   sorumlu birim, öncelik ve hedef tarih seçip aynı sayfada iş emri oluşturabilir.
+   Analizi çalıştırmak bulguyu kendiliğinden onaylamaz; onay yalnızca kullanıcı
+   işlemiyle olur.
 
 Güven eşiği, model önerilerinin ekranda hangi minimum güvenle gösterileceğini
 belirler. Varsayılan eşik 0.10'dur; düşürmek daha fazla aday gösterebilir ama
@@ -114,14 +119,19 @@ Model bulguları da aynı akışa bağlanır: rampa dışındaki bir sorun bulgu
 (`missing_ramp`, `obstacle` veya `surface_problem`) seçildiğinde sağ paneldeki
 **İş emri** bölümünden doğrudan iş emri oluşturulabilir; bu durumda bulgu
 otomatik onaylanır. Önce **Onayla** ile onaylanan bulgular ana sayfadaki
-**İş emri bekleyen onaylı bulgular** listesine de düşer. Sorumlu birim seçilip
-**İş emri oluştur** düğmesine basılır; iş emri aynı sayfadan açılır, kuyruktan
-çıkar ve iş emri listesine eklenir. Aynı bulgu için yalnızca bir iş emri açılabilir; iş emri
-listesinde bulgunun karesi **Kareyi incele** düğmesiyle açılır ve durum, birim,
-saha notu vatandaş bildirimi iş emirleriyle aynı karttan güncellenir. `curb_ramp`
-olumlu bilgi sınıfı olduğu için iş emri oluşturmaz. Haritada alan seçiliyse
-kuyruk yalnızca o alandaki bulguları gösterir; `viewer` rolü kuyruğu görebilir
-ancak iş emri oluşturamaz.
+**İş emri bekleyen onaylı bulgular** listesine de düşer. Sorumlu birim, öncelik
+(Normal/Acil) ve hedef tarih seçilip **İş emri oluştur** düğmesine basılır; iş
+emri aynı sayfadan açılır, kuyruktan çıkar ve iş emri listesine eklenir. Aynı
+bulgu için yalnızca bir iş emri açılabilir; iş emri listesinde bulgunun karesi
+**Kareyi incele** düğmesiyle açılır ve durum, birim, öncelik, hedef tarih ve saha
+notu vatandaş bildirimi iş emirleriyle aynı karttan güncellenir. İş emri
+panosunda durum sekmeleri (**Tümü / Açık / Devam ediyor / Tamamlandı**) ve kaynak
+filtresi (**Model bulgusu / Vatandaş bildirimi**) bulunur; kartlarda iş emri
+numarası, öncelik ve hedef tarih görünür. **Tamamlandı** durumuna alırken
+çözüm/saha notu zorunludur. **İş emirlerini CSV indir** bağlantısı seçili filtre
+ve harita alanına göre CSV üretir. `curb_ramp` olumlu bilgi sınıfı olduğu için iş
+emri oluşturmaz. Haritada alan seçiliyse kuyruk yalnızca o alandaki bulguları
+gösterir; `viewer` rolü kuyruğu görebilir ancak iş emri oluşturamaz.
 
 Üst menüdeki **Öneriler** bağlantısı, bulgu sınıflarına göre genel kontrol
 adımlarını ve vatandaş bildirimi için izlenecek sırayı gösterir. Bu bölüm sabit
@@ -158,8 +168,9 @@ Testleri çalıştır:
 Testler; API yollarını, sınıf/filtre kurallarını, model sonucunun ayrı
 saklanmasını, bölge analizinin yalnızca alan içindeki analiz edilmemiş kareleri
 paketler hâlinde işlemesini, kullanıcı girişini, harita sınırlarını, vatandaş
-bildirimi ve model bulgusundan iş emri akışını, eski iş emri veritabanının
-otomatik taşınmasını kontrol eder.
+bildirimi ve model bulgusundan iş emri akışını, öncelik/hedef tarih ve tamamlama
+notu kurallarını, iş emri CSV dışa aktarımını, eski iş emri veritabanının otomatik
+taşınmasını kontrol eder.
 
 ## 8. Sunumda kullanabileceğin kısa anlatım
 
