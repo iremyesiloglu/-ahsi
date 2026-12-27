@@ -144,51 +144,28 @@ venv\Scripts\python.exe -m pip install -r requirements.txt
 venv\Scripts\python.exe -m uvicorn backend.main:app --host 0.0.0.0 --port 8502
 ```
 
-Arayüz: `http://localhost:8502` — giriş ekranı, dört adımlı tek bir belediye
-senaryosu ve ayrı bir vatandaş bildirim formu (`/citizen-report.html`).
+Arayüz: `http://localhost:8502` — giriş ekranı, üç sekmeli belediye paneli
+(**Harita / Bulgular / İş emirleri**) ve ayrı bir vatandaş bildirim formu
+(`/citizen-report.html`). Sekmelerdeki sayılar `GET /api/overview` adresinden
+gelir: **Bulgular** bekleyen bulguları, **İş emirleri** açık iş emirleriyle yeni
+vatandaş bildirimlerinin toplamını gösterir.
 
-Sayfanın en üstündeki **Durum özeti** dört kartla durumu gösterir: kare (analiz
-edilen / bekleyen), inceleme bekleyen bulgu (onaylı · iş emri bekleyen dahil),
-açık iş emri (gecikmiş / tamamlanan) ve yeni vatandaş bildirimi. Kartların
-altındaki **Önerilen sonraki adım** cümlesi çalışana sıradaki işi söyler. Özet
-`GET /api/overview` adresinden gelir ve yalnızca haritada görünen (GPS'i olan)
-kareleri sayar; böylece kartlardaki sayılar haritadaki nokta sayısı ve seçim
-özetiyle aynıdır. Her seçim, analiz, inceleme kararı, iş emri veya bildirim
-güncellemesinden sonra yenilenir.
+### Senaryo
 
-### Dört adımlı senaryo
-
-1. **İlçe, konum türü veya alan seç.** Girişten sonra tüm Düzce haritası açılır.
-   Nokta renkleri durumu gösterir: onaylı sorun (kırmızı), incelenecek bulgu
-   (turuncu), bulgu yok (yeşil), henüz analiz edilmedi (gri), vatandaş bildirimi
-   (mavi). Haritanın üstündeki iki açılır listeden **İlçe** (Tüm Düzce, Düzce
-   Merkez, Akçakoca, Cumayeri, Çilimli, Gölyaka, Gümüşova, Kaynaşlı, Yığılca;
-   yanında kare sayısı) ve **Konum türü** (sağlık tesisi, toplu taşıma durağı, kamu
-   hizmeti, park, sosyal tesis/dernek, okul/anaokulu, ibadet yeri, pazar/alışveriş,
-   spor/oyun alanı, erişilebilir tesis, yaya geçidi, vatandaş bildirimi yoğun bölge
-   yakını) seçilebilir. İlçe seçilince ilçe sınırı haritada
-   çizilir ve harita o ilçeye yakınlaşır; ilçe+konum türü birlikte daraltılabilir.
-   **Haritadan alan seç** düğmesine basıp haritada sürükleyerek dikdörtgen çizin;
-   çizim ilçe seçiminin yerine geçer, konum türü filtresiyle birleşir. Küçük bir
-   alan için haritayı yakınlaştırın. Seçimden sonra özet satırı (kare sayısı,
-   analiz edilmemiş kare, onaylı sorun, incelenecek bulgu, vatandaş bildirimi) ve
-   seçime göre **Seçili ilçeyi / bölgeyi / konum türünü analiz et (N kare)**
-   düğmesi görünür. **Seçimi temizle** ilçe, konum türü ve çizili alanı birlikte
-   sıfırlar. Seçim yokken haritadaki noktalara tıklayarak kareleri tek tek
-   inceleyebilirsiniz; analiz edilmemiş bir kare açıldığında 3. adımda
-   **Analiz et** düğmesi çıkar. Haritada noktanın üzerine gelince fotoğraf
-   önizlemesi (ilçe · dosya adı) çıkar; tıklanan noktanın fotoğraf ve durum
-   açılır penceresi haritada kalır ve kare 3. adımda açılır.
-   - **Kare galerisi (Görsel seçici):** Haritanın hemen altındaki bölüm, seçili
-     alandaki tüm kareleri (Tüm Düzce'de 489) küçük resimli kartlar hâlinde
-     gösterir. Kartta ilçe, konum türü, dosya adı ve durum rozeti bulunur:
-     incelenecek/onaylı bulgu sayısı (**6 bulgu**), **Bulgu yok** veya **Analiz
-     bekliyor**. Ara kutusu dosya adı, ilçe ve konum türünde arar; durum
-     sekmeleri **Tümü / Bulgu içerenler / Analiz edilenler / Bekleyenler**,
-     sıralama listesi **Önerilen sıra / Bulgu sayısı / Çekim tarihi** seçeneklerini
-     sunar. İlk 24 kart görünür, **Daha fazla göster** düğmesi 24'erli artırır.
-     Karta tıklanınca kare 3. adımda açılır; seçili kart çerçeveli kalır ve
-     inceleme panelindeki **Galeride seç** düğmesi galeriye geri götürür.
+1. **Haritadan yer seç.** Harita sekmesinde Düzce'nin sekiz ilçesi tıklanabilir
+   alanlar olarak görünür. İlçeye tıklanınca o ilçenin görselleri haritanın üstünde
+   açılan tam ekran bir pencerede listelenir; sayfa kaymaz. **Haritaya dön** veya
+   **Esc** ile haritaya dönülür. Seçili ilçenin içinde bir noktaya ya da herhangi bir
+   görsel noktasına tıklanınca yalnızca o noktanın yaklaşık 300 m çevresindeki
+   (600 m kenarlı kare) görseller, yakından uzağa sıralı açılır. Orada görsel yoksa
+   **En yakın görsellere git** düğmesi çıkar. **Alan çiz** ile dikdörtgen de
+   çizilebilir. **İlçe** ve **Konum türü** listeleri aynı seçimi yapar; listeden
+   seçince pencere **Görselleri aç** düğmesiyle açılır. **Seçimi temizle** hepsini
+   sıfırlar. Nokta renkleri: onaylı sorun (kırmızı), incelenecek bulgu (turuncu),
+   bulgu yok (yeşil), analiz bekliyor (gri), vatandaş bildirimi (mavi).
+   - **Görsel penceresi:** İlk 24 görsel gösterilir, **Daha fazla göster** 24'erli
+     artırır. Arama, durum filtresi ve sıralama **Filtrele ve sırala** altındadır.
+     Analiz edilmemiş görsel varsa **Bekleyen N görseli analiz et** düğmesi görünür.
    - **Konum ara ve canlı fotoğraf:** Seçim çubuğunun altındaki **Konum ara**
      kutusuna mahalle, cadde, kurum veya yer adı yazıp **Konum bul** (veya Enter)
      denir. Adres OpenStreetMap Nominatim ile yalnızca Düzce içinde aranır ve en
@@ -209,10 +186,10 @@ güncellemesinden sonra yenilenir.
      `data/place_queries/images/place-<mapillary_id>.jpg` dosyasına ve
      `data/place_queries/metadata.json` kaydına yazılır; kare anında haritaya,
      galeriye ve inceleme kayıtlarına **analiz bekliyor** durumuyla katılır,
-     **Kareyi incele** ile 3. adımda açılır, **Analiz et** ile modellenir;
+     **Kareyi incele** ile açılır, **Analiz et** ile modellenir;
      analizden sonra bulgu onaylama ve iş emri akışı diğer karelerle aynıdır.
-     Panelde ayrıca aranan noktanın 300 m yakınındaki mevcut veri kümesi
-     kareleri (en fazla 3) küçük resim, mesafe ve durumla listelenir. Aynı
+     Aranan noktanın çevresi haritada seçili hâle gelir; oradaki mevcut görseller
+     **Görselleri aç** ile listelenir. Aynı
      Mapillary kimliği veri kümesinde varsa, noktaya 40 m'den yakın bir kare
      zaten arşivdeyse veya aynı konum 60 m içinde daha önce sorgulandıysa yeni
      kopya eklenmez; panel **Veri kümesinde zaten var** der. Mapillary erişim
@@ -224,26 +201,20 @@ güncellemesinden sonra yenilenir.
      olarak tutulur (git'e girmez) ve taban veri kümesi sayılarına (489 nokta)
      dahil değildir. Görsel kaynağı Mapillary katkıcıları, adres verisi
      OpenStreetMap katkıcılarıdır.
-2. **Bulguları incele.** Bulgular yüksek etki önce olacak şekilde listelenir. Üstte
-   dört sayaç vardır: **İnceleme bekleyen**, **Onaylı · iş emri bekliyor**,
-   **İş emrinde**, **Elendi**. Altındaki "Sonraki adım" cümlesi ne yapılacağını
-   söyler. Sekmeler: **Kuyruk / Elendi / İş emrinde / Tümü**. Karttaki **İncele**
-   düğmesi kareyi 3. adımda açar.
-3. **İncele ve karar ver.** Sokak görseli, modelin kutuları (seçili bulgunun kutusu
-   kalın çizilir) ve sağda karar paneli görünür. Görselin üstündeki araç çubuğuyla
-   **%100–%300** arasında %25 adımlarla yakınlaştırılır (**− / + / Sığdır**;
-   yakınlaştırınca görsel kendi alanında kaydırılır), **Kutuları gizle/göster**
-   düğmesi tespit kutularını kapatıp açar. Görsele basınca veya **Tam ekran aç**
-   düğmesiyle kare tüm ekranda açılır; sürükleyerek gezilir, fare tekerleği, iki
-   parmak veya çift tıklamayla **%800**'e kadar yakınlaştırılır, **Kapat** veya
-   **Esc** ile çıkılır. Bulgu, iş emri doğrulama, konum sorgusu ve vatandaş
-   bildirimi fotoğrafları da aynı şekilde açılır. Görselin altındaki bilgi kartları
-   **İlçe**, **Konum türü**, **Koordinat**, **Çekim tarihi**, **Kaynak** ve
-   **Durum** alanlarını gösterir; yükleme sırasında **Görsel yükleniyor…** yazar.
-   Aynı karede birden fazla sorun bulgusu varsa paneldeki çiplerle aralarında
-   geçilir. Kare henüz analiz edilmemişse panelde **Analiz et** düğmesi görünür;
-   düğmeye basılınca kısa süre **Analiz ediliyor…** yazar, yalnızca o kare
-   modellenir ve sonuç aynı panelde açılır.
+2. **Görseli aç ve analiz et.** Görsele tıklanınca aynı pencerede büyük açılır ve
+   önce kutusuz gösterilir. **Analiz et** düğmesine basınca bulgular ve karar paneli
+   gelir. Görsel daha önce analiz edilmemişse model o anda çalışır; edilmişse
+   kayıtlı sonuç gösterilir, çünkü yeniden analiz bulgu kimliklerini değiştirip
+   verilmiş kararları koparırdı. **Önceki / Sonraki** görseller arasında geçer,
+   **Kutuları gizle/göster** kutuları kapatıp açar. Görsele basınca veya
+   **Tam ekran aç** düğmesiyle kare tüm ekranda açılır; sürükleyerek gezilir, fare
+   tekerleği, iki parmak veya çift tıklamayla **%800**'e kadar yakınlaştırılır.
+   **Analiz et** burada da vardır. İlçe, koordinat, tarih ve dosya adı
+   **Görsel bilgileri** altındadır.
+3. **Bulguya karar ver.** Karar paneli görselin yanındadır. **Bulgular** sekmesi
+   bütün bulguları yüksek etki önce olacak şekilde listeler (haritada seçim varsa
+   yalnızca oradakileri): **Bekleyen / Elendi / İş emrinde / Tümü**. Karttaki
+   **İncele** düğmesi görseli bulgusuyla birlikte açar.
    - **Onayla:** Bulgu onaylanır; isteğe bağlı saha notu yazılabilir. Onaylanan
      bulgu için aynı panelde **İş emri oluştur** formu açılır (sorumlu birim,
      öncelik Normal/Acil, hedef tarih).
@@ -262,16 +233,14 @@ güncellemesinden sonra yenilenir.
    düğmesi aynı noktanın güncel Mapillary sokak fotoğrafını getirir, ilk kareyle
    yan yana gösterir ve **Sorun giderildi** / **Sorun devam ediyor** kararını
    kaydeder; "devam ediyor" iş emrini yeniden **Çalışma sürüyor** durumuna alır.
-   Model bulgusu iş emirlerindeki **Kareyi incele** düğmesi ilgili kareyi
-   3. adımda açar. **Vatandaş bildirimleri** bölümü açılır paneldedir: yeni bildirim
+   Model bulgusu iş emirlerindeki **Kareyi incele** düğmesi ilgili kareyi açar. **Vatandaş bildirimleri** bölümü açılır paneldedir: yeni bildirim
    **İncelemeye al** veya **Uygun değil** yapılır; incelemedeki bildirim için
    **İş emri oluştur** formu açılır. Her bildirim kartında vatandaşa verilen takip
    kodu görünür.
 
-Örnek sunum akışı: giriş yap → ilçe ve konum türü seç (ör. Düzce Merkez + sağlık
-tesisi yakını) veya haritada alan çiz → **Seçili ilçeyi analiz et (N kare)** →
-bulguyu **İncele** → **Onayla** → **İş emri oluştur** → 4. adımda durumu
-**Çalışma sürüyor** ve **Tamamlandı** yap → **İş emirlerini CSV indir**.
+Örnek sunum akışı: giriş yap → haritada bir ilçeye veya noktaya tıkla → görseli
+aç → **Analiz et** → **Onayla** → **İş emri oluştur** → **İş emirleri** sekmesinde
+durumu **Çalışma sürüyor** ve **Tamamlandı** yap → **İş emirlerini CSV indir**.
 
 ### Sabit kurallar
 
@@ -291,11 +260,11 @@ bulguyu **İncele** → **Onayla** → **İş emri oluştur** → 4. adımda dur
   parti kareleri 640×640 tuvale doldurup yavaşlatır. Isınmış modelde 40 kare
   yaklaşık 1,2 saniyede işlenir (kare başına ~35 ms); ilk soğuk çağrı model
   yüklemesiyle birlikte yaklaşık 7 saniyedir (önceki soğuk ölçüm ~9 saniye).
-  3. adımda tek bir analiz edilmemiş kare açıldığında **Analiz et** düğmesi o
+  Tek bir analiz edilmemiş kare açıldığında **Analiz et** düğmesi o
   kareyi `POST /api/infer` ile analiz eder. İki yol da aynı sabit güven eşiğini
   ve aynı ölçek ayarını kullanır, daha önce analiz edilmiş kareyi yeniden analiz
-  etmez ve bulgu üretmek otomatik onay değildir. İlerleme harita altındaki satırda,
-  bildirimde ve inceleme panelinde gösterilir.
+  etmez ve bulgu üretmek otomatik onay değildir. İlerleme görsel penceresinde ve
+  bildirimde gösterilir.
 - Seçim filtreleri sunucuda da uygulanır: `GET /api/images`,
   `GET /api/review/summary` ve `POST /api/infer/region` `bbox`, `district` ve
   `category` parametrelerini alır. İlçe, adına göre değil `district_boundaries.json`
@@ -333,9 +302,9 @@ bulguyu **İncele** → **Onayla** → **İş emri oluştur** → 4. adımda dur
   gördüğü için dürüst tahmin yalnızca kat dışı sonuçtur; ayrı dokunulmamış test
   kümesi yoktur. Bu nedenle sistem "insan onaylı karar desteği" olarak sunulur;
   otomatik tespit iddiası yoktur ve her bulgu saha doğrulaması gerektirir.
-- Klavye: 3. adımda `←` / `→` bulgular arasında geçer; alan çizimi sırasında
+- Klavye: açık görselde `←` / `→` bulgular arasında geçer; alan çizimi sırasında
   `Escape` çizimi iptal eder.
-- **Tarama özetini CSV indir** seçili ilçe/konum türü/alanın sınıf dağılımını
+- **Özeti indir (CSV)** seçili ilçe/konum türü/alanın sınıf dağılımını
   (Kapsam, Güven eşiği, Bulgu sınıfı, Toplam, Onaylı, Bekleyen, Hatalı)
   `duzce_bolge_tarama_ozeti.csv` olarak indirir. **İş emirlerini CSV indir**
   (`GET /api/work-orders/export.csv`) seçili durum sekmesi, ilçe veya harita
@@ -352,7 +321,7 @@ bulguyu **İncele** → **Onayla** → **İş emri oluştur** → 4. adımda dur
 - Fotoğraf 5 MB ile sınırlıdır, sunucuda JPEG'e dönüştürülür ve kamera metadata'sı
   yeniden kaydedilmez. Konum ve fotoğraf belediye kullanıcılarına özeldir; anonim
   form iletişim bilgisi toplamaz.
-- Belediye panelinde vatandaş bildirimleri 4. adımdaki **Vatandaş bildirimleri**
+- Belediye panelinde vatandaş bildirimleri İş emirleri sekmesindeki **Vatandaş bildirimleri**
   bölümünde ve haritada mavi noktalarla görünür; mavi noktaya tıklanınca ilgili kart
   açılır. Yeni bildirim için **İncelemeye al** veya **Uygun değil** seçilir; uygun
   bulunmayan bildirim **Yeniden incelemeye al** ile geri alınabilir.
@@ -448,21 +417,21 @@ rota garantisi olarak sunulmamalı.
 
 ### Kod haritası (öğrenci için)
 
-- `frontend/index.html`: giriş ekranı, üst çubuk, durum özeti (`#statusSection`),
-  dört adım bölümü (`#mapSection`, `#findingsSection`, `#reviewSection`,
-  `#workOrdersSection`) ve haritanın altındaki kare galerisi
-  (`#gallerySection`). Her düğme ve alanın bir `id`'si vardır; `app.js` bu
+- `frontend/index.html`: giriş ekranı, üst çubuk ve sekmeler (`.view-tabs`),
+  bölümler (`#mapSection`, `#findingsSection`, `#reviewSection`,
+  `#workOrdersSection`) ve seçilen yerin görsellerini gösteren pencere
+  (`#placeScreen`, içinde `#gallerySection`). Her düğme ve alanın bir `id`'si vardır; `app.js` bu
   `id`'lerle çalışır.
 - `frontend/styles.css`: renk değişkenleri (`:root`), yerleşim (`.panel`,
-  `.status-grid`, `.review-grid`, `.finding-card`, `.order-card`) ve mobil kurallar.
+  `.view-tabs`, `.place-screen`, `.review-grid`, `.finding-card`, `.order-card`) ve mobil kurallar.
 - `frontend/app.js`: tek dosya, yorum başlıklarıyla bölümlenmiştir:
   - `state` ve yardımcılar (`$`, `escapeHtml`, `fetchJson`, `showNotice`,
     `canManage`, `boundsParam`, `hasSelection`, `pointInSelection`,
-    `appendSelectionParams`, `selectionLabel`, `analyzeVerb`)
-  - durum özeti (`loadOverview`, `renderOverview`)
+    `appendSelectionParams`, `selectionLabel`)
+  - sekme sayıları (`loadOverview`, `renderOverview`)
   - giriş/oturum (`showLogin`, `startSession`, giriş ve çıkış formu)
-  - harita ve seçim (`initMap`, `loadDistricts`, `drawDistrictBoundary`,
-    `fitSelectionPoints`, `applySelectionChange`, `applyDistrictSelection`,
+  - harita ve seçim (`initMap`, `loadDistricts`, `drawDistricts`,
+    `selectMapPoint`, `applySelectionChange`, `applyDistrictSelection`,
     `applyCategorySelection`, `beginDraw`, `updateDraw`, `finishDraw`,
     `clearRegion`)
   - veri yükleme (`loadGeoPoints`, `loadRecords`)
@@ -470,7 +439,7 @@ rota garantisi olarak sunulmamalı.
     `syncGalleryActive`, `renderGallery`)
   - bulgu kuyruğu (`findingState`, `buildFindings`, `renderFindings`)
   - inceleme paneli (`openFrame`, `drawBoxes`, `renderReview`,
-    `renderFindingPanel`, `applyImageZoom`, `changeImageZoom`, `resetImageZoom`,
+    `renderFindingPanel`, `openViewer`, `updateViewer`,
     `renderFrameMeta`, `analyzeFrame`, `submitReview`, `createFindingOrder`)
   - iş emirleri (`loadWorkOrders`, `renderWorkOrders`, `focusOrder`,
     `renderOrderVerification`, `renderVerificationCompare`,

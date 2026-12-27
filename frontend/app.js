@@ -1,11 +1,8 @@
 const CONFIDENCE = "0.10";
 const DUZCE_MAP_BOUNDS = [[40.621751, 30.7781768], [41.1127282, 31.849856]];
 const GALLERY_PAGE_SIZE = 24;
-const ZOOM_MIN = 1;
-const ZOOM_MAX = 3;
-const ZOOM_STEP = 0.25;
-const PLACE_NEARBY_RADIUS_METERS = 300;
-const PLACE_NEARBY_LIMIT = 3;
+const POINT_RADIUS_METERS = 300;
+const POINT_MIN_ZOOM = 14;
 const galleryFilterLabels = {
   all: "Tümü",
   findings: "Bulgu içerenler",
@@ -112,8 +109,9 @@ const state = {
   markers: [],
   selectedDistrict: "",
   selectedCategory: "",
-  districtLayer: null,
+  districtLayers: new Map(),
   regionBounds: null,
+  regionPoint: null,
   regionRect: null,
   draftRect: null,
   draftStart: null,
@@ -137,8 +135,8 @@ const state = {
   gallerySearch: "",
   galleryVisible: GALLERY_PAGE_SIZE,
   galleryItems: [],
-  imageZoom: 1,
-  zoomImage: null,
+  revealedImages: new Set(),
+  reviewOrigin: "map",
   boxesVisible: true,
   placeResults: [],
   placeSearchBusy: false,
@@ -158,14 +156,16 @@ let noticeTimer = null;
 function showNotice(message) {
   const notice = $("#appNotice");
   notice.textContent = message;
-  notice.hidden = false;
+  // Açık pencerelerin de üstünde görünsün diye her seferinde en üst katmana alınır.
+  notice.hidePopover();
+  notice.showPopover();
   window.clearTimeout(noticeTimer);
-  noticeTimer = window.setTimeout(() => { notice.hidden = true; }, 5500);
+  noticeTimer = window.setTimeout(() => notice.hidePopover(), 5500);
 }
 
 function hideNotice() {
   window.clearTimeout(noticeTimer);
-  $("#appNotice").hidden = true;
+  $("#appNotice").hidePopover();
 }
 
 function escapeHtml(value) {
@@ -219,17 +219,53 @@ function appendSelectionParams(params) {
 }
 
 function selectionLabel() {
-  let label = state.selectedDistrict || (state.regionBounds ? "Çizilen alan" : "Tüm Düzce");
+  let label = state.selectedDistrict || "Tüm Düzce";
+  if (state.regionPoint) label = "Seçilen noktanın çevresi";
+  else if (state.regionBounds) label = "Çizilen alan";
   if (state.selectedCategory) {
     label += ` · ${samplingCategoryLabels[state.selectedCategory] ?? state.selectedCategory}`;
   }
   return label;
 }
 
-function analyzeVerb() {
-  if (state.regionBounds) return "Seçili bölgeyi analiz et";
-  if (state.selectedDistrict) return "Seçili ilçeyi analiz et";
-  return "Seçili konum türünü analiz et";
+/* Görünümler: harita, bulgular, iş emirleri */
+
+function openScreen() {
+  const screen = $("#placeScreen");
+  if (!screen.open) screen.showModal();
+  screen.scrollTop = 0;
+}
+
+function closeScreen() {
+  if (!$("#placeScreen").open) return;
+  $("#placeScreen").close();
+  resetScreen();
+}
+
+function resetScreen() {
+  state.reviewOrigin = "map";
+  $("#closeScreen").textContent = "✕ Haritaya dön";
+  closeReview();
+  renderGallery();
+}
+
+function showView(name) {
+  closeScreen();
+  $("#appMain").dataset.view = name;
+  for (const button of $$("[data-view-tab]")) {
+    if (button.dataset.viewTab === name) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  if (name === "map") state.map?.invalidateSize();
+}
+
+function closeReview() {
+  state.selectedImage = null;
+  state.selectedFindingId = null;
+  state.openRecord = null;
+  state.reviewFeedback = "";
+  $("#reviewSection").hidden = true;
+  syncGalleryActive();
 }
 
 function formatDueDate(value) {
@@ -245,10 +281,12 @@ function showLogin(message = "") {
   state.user = null;
   state.selectedDistrict = "";
   state.selectedCategory = "";
-  removeDistrictLayer();
+  removeDistrictLayers();
   state.regionBounds = null;
+  state.regionPoint = null;
   state.regionRect?.remove();
   state.regionRect = null;
+  showView("map");
   $("#districtSelect").value = "";
   $("#categorySelect").value = "";
   state.draftRect?.remove();
@@ -273,8 +311,8 @@ function showLogin(message = "") {
   state.gallerySearch = "";
   state.galleryVisible = GALLERY_PAGE_SIZE;
   state.galleryItems = [];
-  state.imageZoom = 1;
-  state.zoomImage = null;
+  state.revealedImages.clear();
+  state.reviewOrigin = "map";
   state.boxesVisible = true;
   resetPlaceSearch();
   clearMarkers();
@@ -282,21 +320,17 @@ function showLogin(message = "") {
   $("#gallerySort").value = "recommended";
   $("#galleryGrid").innerHTML = "";
   $("#gallerySummary").textContent = "";
-  $("#galleryCount").textContent = "0 kare";
+  $("#gallerySection").hidden = true;
   $("#galleryMore").hidden = true;
   if (state.map) setDrawing(false);
   hideNotice();
-  $("#findingsSection").hidden = true;
   $("#reviewSection").hidden = true;
   $("#analyzeRegion").hidden = true;
   $("#clearMapRegion").hidden = true;
-  $("#downloadAreaSummary").hidden = true;
   $("#mapResult").textContent = "";
   $("#priorityFindingList").innerHTML = "";
   $("#workOrderList").innerHTML = "";
   $("#citizenReportList").innerHTML = "";
-  $("#selectedAreaSummary").textContent =
-    "Henüz seçim yok. Üstten ilçe ve konum türü seçin veya “Haritadan alan seç” ile dikdörtgen çizin.";
   $("#mapStatus").textContent = "Harita yükleniyor…";
   $("#appHeader").hidden = true;
   $("#appMain").hidden = true;
@@ -323,39 +357,23 @@ async function loadOverview() {
 function renderOverview() {
   const overview = state.overview;
   if (!overview) return;
-  const { frames, findings, work_orders: orders, citizen_reports: reports } = overview;
-  $("#statusFrames").textContent = frames.total;
-  $("#statusFramesNote").textContent = `${frames.analyzed} analiz edildi · ${frames.unanalyzed} bekliyor`;
-  $("#statusPending").textContent = findings.pending;
-  $("#statusPendingNote").textContent = findings.approved_waiting
-    ? `${findings.approved_waiting} onaylı bulgu iş emri bekliyor`
-    : `${findings.ordered} bulgu iş emrinde · ${findings.eliminated} elendi`;
-  $("#statusOrders").textContent = orders.open;
-  $("#statusOrdersNote").textContent = orders.overdue
-    ? `${orders.overdue} iş emrinin hedef tarihi geçti`
-    : `${orders.completed} tamamlandı`;
-  $("#statusReports").textContent = reports.new;
-  $("#statusReportsNote").textContent = reports.under_review
-    ? `${reports.under_review} incelemede · toplam ${reports.total}`
-    : `toplam ${reports.total} bildirim`;
-
-  const steps = [];
-  const waiting = findings.pending + findings.approved_waiting;
-  if (waiting && !hasSelection()) {
-    steps.push(`Bekleyen ${waiting} bulgu için 1. adımda ilçe, konum türü veya alan seçin; bulgular 2. adımda listelenir.`);
-  } else if (findings.pending) {
-    steps.push(`${findings.pending} bulgu inceleme bekliyor; 2. adımda onaylayın veya eleyin.`);
-  } else if (findings.approved_waiting) {
-    steps.push(`${findings.approved_waiting} onaylı bulgu iş emri bekliyor; 3. adımda iş emrine dönüştürün.`);
-  }
-  if (reports.new) steps.push(`${reports.new} yeni vatandaş bildirimi var; 4. adımda inceleyin.`);
-  if (orders.overdue) steps.push(`${orders.overdue} iş emrinin hedef tarihi geçti; 4. adımda güncelleyin.`);
-  if (!steps.length && frames.unanalyzed) {
-    steps.push(`Analiz bekleyen ${frames.unanalyzed} kare var; 1. adımda seçim yapıp “Analiz et” düğmesine basın.`);
-  }
-  $("#statusNextStep").textContent = steps.length
-    ? `Önerilen sonraki adım: ${steps.join(" ")}`
-    : "Tüm bulgular ve bildirimler değerlendirildi. Yeni tarama için 1. adımdan seçim yapabilirsiniz.";
+  const { findings, work_orders: orders, citizen_reports: reports } = overview;
+  const setBadge = (selector, count, title) => {
+    const badge = $(selector);
+    badge.hidden = !count;
+    badge.textContent = count;
+    badge.title = title;
+  };
+  setBadge(
+    "#findingsBadge",
+    findings.pending + findings.approved_waiting,
+    `${findings.pending} inceleme bekliyor · ${findings.approved_waiting} iş emri bekliyor`,
+  );
+  setBadge(
+    "#ordersBadge",
+    orders.open + reports.new,
+    `${orders.open} açık iş emri${orders.overdue ? ` (${orders.overdue} gecikmiş)` : ""} · ${reports.new} yeni vatandaş bildirimi`,
+  );
 }
 
 async function startSession(user) {
@@ -373,13 +391,10 @@ async function startSession(user) {
     await loadGeoPoints();
     await loadRecords();
     await loadOverview();
-    $("#mapStatus").textContent = state.map
-      ? `${state.geoPoints.length} Düzce GPS noktası yüklendi. İlçe ve konum türü seçebilir, “Haritadan alan seç” ile dikdörtgen çizebilir veya noktaya tıklayarak kareyi inceleyebilirsiniz.`
-      : "Harita kütüphanesi yüklenemedi; harita ve alan seçimi kullanılamıyor.";
+    renderMapStatus();
   } catch (error) {
     showNotice(`Veriler yüklenemedi. ${error.message}`);
   }
-  updateRegionSummary();
   updateAnalyzeButton();
   window.setTimeout(() => state.map?.invalidateSize(), 0);
 }
@@ -400,6 +415,7 @@ function initMap() {
     maxZoom: 19,
     attribution: "&copy; OpenStreetMap contributors",
   }).addTo(state.map);
+  state.map.on("click", (event) => selectMapPoint(event.latlng));
   const container = state.map.getContainer();
   container.addEventListener("pointerdown", beginDraw);
   window.addEventListener("pointermove", updateDraw);
@@ -419,102 +435,137 @@ async function loadDistricts() {
   );
   select.innerHTML = `<option value="">Tüm Düzce</option>${options.join("")}`;
   select.value = state.selectedDistrict;
+  drawDistricts();
 }
 
-function removeDistrictLayer() {
-  if (state.districtLayer) {
-    state.map?.removeLayer(state.districtLayer);
-    state.districtLayer = null;
+function removeDistrictLayers() {
+  for (const layer of state.districtLayers.values()) layer.remove();
+  state.districtLayers.clear();
+}
+
+function drawDistricts() {
+  removeDistrictLayers();
+  if (!state.map || !window.L) return;
+  for (const district of state.districts) {
+    if (!district.geometry) continue;
+    const layer = window.L.geoJSON(district.geometry, { bubblingMouseEvents: false })
+      .bindTooltip(
+        `${escapeHtml(district.district)} · ${district.image_count} görsel`,
+        { sticky: true, className: "district-tooltip" },
+      )
+      .on("click", (event) => {
+        if (district.district === state.selectedDistrict) {
+          selectMapPoint(event.latlng);
+        } else if (mapClickAllowed()) {
+          $("#districtSelect").value = district.district;
+          applyDistrictSelection(district.district);
+          openScreen();
+        }
+      })
+      .addTo(state.map);
+    state.districtLayers.set(district.district, layer);
   }
+  styleDistricts();
 }
 
-function drawDistrictBoundary(district) {
-  removeDistrictLayer();
-  if (!state.map || !window.L || !district?.geometry) return;
-  state.districtLayer = window.L.geoJSON(district.geometry, {
-    interactive: false,
-    style: {
+function styleDistricts() {
+  for (const [name, layer] of state.districtLayers) {
+    const selected = name === state.selectedDistrict;
+    layer.setStyle({
       color: "#176b67",
-      weight: 3,
-      dashArray: "6 4",
+      weight: selected ? 3 : 1.5,
+      dashArray: selected ? null : "5 4",
       fillColor: "#176b67",
-      fillOpacity: 0.06,
-    },
-  }).addTo(state.map);
-  const [west, south, east, north] = district.bounds;
-  state.map.fitBounds([[south, west], [north, east]], { padding: [12, 12] });
-}
-
-function fitSelectionPoints() {
-  if (!state.map || state.regionBounds) return;
-  const points = state.geoPoints.filter((point) => point.kind !== "citizen_report" && pointInSelection(point));
-  if (!points.length) return;
-  state.map.fitBounds(points.map((point) => [point.latitude, point.longitude]), {
-    padding: [24, 24],
-    maxZoom: 15,
-  });
-}
-
-function resetAreaView() {
-  state.queueFilter = "queue";
-  state.selectedImage = null;
-  state.selectedFindingId = null;
-  state.openRecord = null;
-  state.reviewFeedback = "";
-  state.galleryVisible = GALLERY_PAGE_SIZE;
-  state.ignoreMarkerUntil = Date.now() + 350;
-  $("#reviewSection").hidden = true;
-  $("#mapResult").textContent = "";
-}
-
-async function applySelectionChange() {
-  resetAreaView();
-  $("#downloadAreaSummary").hidden = !hasSelection();
-  renderGeoPoints();
-  renderGallery();
-  updateRegionSummary();
-  updateAnalyzeButton();
-  renderWorkOrders();
-  const points = state.geoPoints.filter(pointInSelection);
-  const imageCount = points.filter((point) => point.kind !== "citizen_report").length;
-  const reportCount = points.length - imageCount;
-  $("#mapStatus").textContent = hasSelection()
-    ? `${selectionLabel()}: ${imageCount} kare ve ${reportCount} vatandaş bildirimi gösteriliyor.`
-    : `${state.geoPoints.length} Düzce GPS noktası gösteriliyor. Noktaya tıklayarak kareyi inceleyebilir veya bir ilçe/alan seçebilirsiniz.`;
-  try {
-    await loadRecords({ selectFirst: hasSelection() });
-  } catch (error) {
-    showNotice(`Seçimin verileri yüklenemedi. ${error.message}`);
+      fillOpacity: selected ? 0.05 : 0.12,
+    });
+    layer.bringToBack();
   }
-  renderOverview();
 }
 
-function applyDistrictSelection(districtName) {
+function mapClickAllowed() {
+  return !state.drawing && Date.now() >= state.ignoreMarkerUntil;
+}
+
+function clearRegionShape() {
   removeDraft();
   state.regionRect?.remove();
   state.regionRect = null;
   state.regionBounds = null;
+  state.regionPoint = null;
+}
+
+function selectMapPoint(latlng, district = state.selectedDistrict, { open = true } = {}) {
+  if (!mapClickAllowed()) return;
+  clearRegionShape();
+  state.selectedDistrict = district;
+  $("#districtSelect").value = district;
+  state.regionPoint = latlng;
+  state.regionBounds = window.L.latLng(latlng).toBounds(POINT_RADIUS_METERS * 2);
+  state.regionRect = window.L.rectangle(state.regionBounds, {
+    interactive: false,
+    color: "#d9480f",
+    weight: 2,
+    fillOpacity: 0.08,
+  }).addTo(state.map);
+  if (state.map.getZoom() < POINT_MIN_ZOOM) state.map.setView(latlng, POINT_MIN_ZOOM + 1);
+  void applySelectionChange();
+  if (open) openScreen();
+}
+
+function resetAreaView() {
+  state.queueFilter = "queue";
+  state.galleryVisible = GALLERY_PAGE_SIZE;
+  $("#mapResult").textContent = "";
+  closeReview();
+}
+
+function renderMapStatus() {
+  const status = $("#mapStatus");
+  if (!state.map) {
+    status.textContent = "Harita yüklenemedi. Listeden ilçe seçerek devam edebilirsiniz.";
+    return;
+  }
+  if (!hasSelection()) {
+    status.textContent = "Haritada bir ilçeye tıklayın; görselleri ayrı bir ekranda açılır.";
+    return;
+  }
+  const count = state.geoPoints.filter((point) => point.kind !== "citizen_report" && pointInSelection(point)).length;
+  let hint = "";
+  if (state.regionPoint) hint = ` Yaklaşık ${POINT_RADIUS_METERS} m çevresi gösteriliyor; başka bir nokta da seçebilirsiniz.`;
+  else if (state.selectedDistrict && !state.regionBounds) hint = " Yalnızca bir yerin görselleri için haritada o noktaya tıklayın.";
+  status.textContent = `${selectionLabel()}: ${count} görsel.${hint}`;
+}
+
+async function applySelectionChange() {
+  resetAreaView();
+  styleDistricts();
+  renderGeoPoints();
+  renderGallery();
+  renderMapStatus();
+  updateAnalyzeButton();
+  renderWorkOrders();
+  try {
+    await loadRecords();
+  } catch (error) {
+    showNotice(`Seçimin verileri yüklenemedi. ${error.message}`);
+  }
+}
+
+function applyDistrictSelection(districtName) {
+  clearRegionShape();
   state.selectedDistrict = districtName;
   const district = state.districts.find((item) => item.district === districtName);
-  if (districtName && district) {
-    drawDistrictBoundary(district);
+  if (district) {
+    const [west, south, east, north] = district.bounds;
+    state.map?.fitBounds([[south, west], [north, east]], { padding: [12, 12] });
   } else {
-    removeDistrictLayer();
-    if (!state.selectedCategory) {
-      state.map?.fitBounds(DUZCE_MAP_BOUNDS);
-    } else {
-      fitSelectionPoints();
-    }
+    state.map?.fitBounds(DUZCE_MAP_BOUNDS);
   }
   void applySelectionChange();
 }
 
 function applyCategorySelection(categoryName) {
   state.selectedCategory = categoryName;
-  if (!state.selectedDistrict && !state.regionBounds) {
-    if (categoryName) fitSelectionPoints();
-    else state.map?.fitBounds(DUZCE_MAP_BOUNDS);
-  }
   void applySelectionChange();
 }
 
@@ -534,15 +585,21 @@ function pointColor(point) {
 function renderGeoPoints() {
   if (!state.map) return;
   clearMarkers();
-  const points = state.geoPoints.filter(pointInSelection);
+  // Seçilen noktanın dışındakiler de görünür kalır ki yeni bir nokta seçilebilsin.
+  const points = state.geoPoints.filter((point) =>
+    (!state.selectedDistrict || point.district === state.selectedDistrict)
+    && (!state.selectedCategory || point.sampling_category === state.selectedCategory));
   state.markers = points.map((point) => {
     const color = pointColor(point);
+    const inside = pointInSelection(point);
     const marker = window.L.circleMarker([point.latitude, point.longitude], {
       radius: 6,
       color: "#ffffff",
       fillColor: color,
-      fillOpacity: 0.95,
+      fillOpacity: inside ? 0.95 : 0.35,
+      opacity: inside ? 1 : 0.5,
       weight: 1.5,
+      bubblingMouseEvents: false,
     }).addTo(state.map);
     if (point.kind === "citizen_report") {
       marker.bindPopup(
@@ -551,27 +608,11 @@ function renderGeoPoints() {
         "İncelemek için tıklayın",
       );
     } else {
-      const sampling = point.sampling_category
-        ? ` · ${escapeHtml(samplingCategoryLabels[point.sampling_category] ?? point.sampling_category)}`
-        : "";
-      const status = point.analysis_status === "not_analyzed"
-        ? "Henüz analiz edilmedi · incelemek için tıklayın"
-        : `${point.approved_problem_count} onaylı sorun · ${point.pending_problem_count} incelenecek bulgu`;
-      const filename = (point.image || "").split("/").pop();
       const thumbUrl = `/api/thumbnail?image=${encodeURIComponent(point.image)}&w=320`;
-      marker.bindPopup(
-        `<div class="map-popup">` +
-          `<img src="${thumbUrl}" alt="">` +
-          `<strong>${escapeHtml(point.district ?? point.city ?? "Düzce")}${sampling}</strong>` +
-          `<span>${escapeHtml(filename)}</span>` +
-          `<span>${escapeHtml(status)}</span>` +
-        `</div>`,
-        { minWidth: 196, maxWidth: 236 },
-      );
       marker.bindTooltip(
         `<div class="map-tooltip">` +
           `<img src="${thumbUrl}" alt="">` +
-          `<span>${escapeHtml(point.district ?? "Düzce")} · ${escapeHtml(filename)}</span>` +
+          `<span>Çevresindeki görseller için tıklayın</span>` +
         `</div>`,
         {
           direction: "auto",
@@ -584,89 +625,35 @@ function renderGeoPoints() {
     }
     marker.on("click", () => {
       marker.closeTooltip();
-      if (state.drawing || Date.now() < state.ignoreMarkerUntil) return;
+      if (!mapClickAllowed()) return;
       if (point.kind === "citizen_report") void openCitizenReport(point.report_id);
-      else void openFrame(point.image);
+      else selectMapPoint(window.L.latLng(point.latitude, point.longitude), point.district || "");
     });
     return marker;
   });
 }
 
-function updateRegionSummary() {
-  const summary = $("#selectedAreaSummary");
-  if (!hasSelection()) {
-    const reportCount = state.geoPoints.filter((point) => point.kind === "citizen_report").length;
-    summary.textContent =
-      "Henüz seçim yok. Üstten ilçe ve konum türü seçin, “Haritadan alan seç” ile dikdörtgen çizin " +
-      "veya haritadaki noktalara tıklayarak kareleri tek tek inceleyin" +
-      `${reportCount ? `; ${reportCount} vatandaş bildirimi mavi noktalarla gösteriliyor` : ""}.`;
-    return;
-  }
-  const points = state.geoPoints.filter(pointInSelection);
-  const imagePoints = points.filter((point) => point.kind !== "citizen_report");
-  const reportPoints = points.filter((point) => point.kind === "citizen_report");
-  if (!imagePoints.length && !reportPoints.length) {
-    summary.textContent =
-      `${selectionLabel()}: Bu seçimde kayıtlı GPS karesi veya vatandaş bildirimi yok. ` +
-      "Farklı bir ilçe, konum türü veya alan deneyin.";
-    return;
-  }
-  const notAnalyzed = imagePoints.filter((point) => point.analysis_status === "not_analyzed").length;
-  const approved = imagePoints.reduce((total, point) => total + (point.approved_problem_count ?? 0), 0);
-  const pending = imagePoints.reduce((total, point) => total + (point.pending_problem_count ?? 0), 0);
-  summary.textContent =
-    `${selectionLabel()}: ${imagePoints.length} kare · ${notAnalyzed} analiz edilmemiş · ` +
-    `${approved} onaylı sorun · ${pending} incelenecek bulgu · ${reportPoints.length} vatandaş bildirimi.` +
-    (notAnalyzed && canManage() ? ` Analiz etmek için “${analyzeVerb()}” düğmesine basın.` : "");
-}
-
 function updateAnalyzeButton() {
-  const analyzeButton = $("#analyzeRegion");
-  const clearButton = $("#clearMapRegion");
-  if (!hasSelection()) {
-    analyzeButton.hidden = true;
-    analyzeButton.disabled = true;
-    clearButton.hidden = true;
-    return;
-  }
-  clearButton.hidden = false;
-  analyzeButton.hidden = false;
-  const pending = state.geoPoints.filter((point) =>
-    point.kind !== "citizen_report"
-    && point.analysis_status === "not_analyzed"
-    && pointInSelection(point)
-  ).length;
-  const verb = analyzeVerb();
-  if (state.analyzing) {
-    analyzeButton.disabled = true;
-    analyzeButton.textContent = "Bölge analiz ediliyor…";
-    return;
-  }
-  if (!canManage()) {
-    analyzeButton.disabled = true;
-    analyzeButton.textContent = pending
-      ? `Analiz için yönetici veya incelemeci yetkisi gerekir (${pending} kare)`
-      : "Seçimde analiz edilecek kare yok";
-    return;
-  }
-  if (state.frameAnalyzing) {
-    analyzeButton.disabled = true;
-    analyzeButton.textContent = pending
-      ? `${verb} (${pending} kare)`
-      : "Seçimde analiz edilecek kare yok";
-    return;
-  }
-  analyzeButton.disabled = pending === 0;
-  analyzeButton.textContent = pending
-    ? `${verb} (${pending} kare)`
-    : "Seçimde analiz edilecek kare yok";
+  const button = $("#analyzeRegion");
+  $("#clearMapRegion").hidden = !hasSelection();
+  $("#openScreen").hidden = !hasSelection();
+  const pending = hasSelection()
+    ? state.geoPoints.filter((point) =>
+        point.kind !== "citizen_report"
+        && point.analysis_status === "not_analyzed"
+        && pointInSelection(point)
+      ).length
+    : 0;
+  button.hidden = !state.analyzing && (!pending || !canManage());
+  button.disabled = state.analyzing || Boolean(state.frameAnalyzing);
+  button.textContent = state.analyzing ? "Analiz ediliyor…" : `Bekleyen ${pending} görseli analiz et`;
 }
 
 function setDrawing(enabled) {
   state.drawing = enabled;
   const button = $("#selectMapRegion");
   button.setAttribute("aria-pressed", String(enabled));
-  button.textContent = enabled ? "Haritada sürükleyerek alanı çizin…" : "Haritadan alan seç";
+  button.textContent = enabled ? "Çizimi iptal et" : "Alan çiz";
   if (state.map) {
     state.map.getContainer().classList.toggle("region-selection-active", enabled);
     if (enabled) state.map.dragging.disable();
@@ -692,9 +679,10 @@ function beginDraw(event) {
   state.draftStart = state.map.mouseEventToLatLng(event);
   state.draftRect?.remove();
   state.draftRect = window.L.rectangle([state.draftStart, state.draftStart], {
-    color: "#176b67",
+    interactive: false,
+    color: "#d9480f",
     weight: 2,
-    fillOpacity: 0.12,
+    fillOpacity: 0.08,
   }).addTo(state.map);
 }
 
@@ -713,11 +701,14 @@ function removeDraft() {
 
 function cancelDraw() {
   if (!state.draftRect) {
-    if (state.drawing) setDrawing(false);
+    if (state.drawing) {
+      setDrawing(false);
+      renderMapStatus();
+    }
     return;
   }
   removeDraft();
-  $("#mapStatus").textContent = "Alan seçimi iptal edildi.";
+  renderMapStatus();
 }
 
 function finishDraw(event) {
@@ -736,72 +727,25 @@ function finishDraw(event) {
   }
   state.regionRect?.remove();
   state.regionBounds = bounds;
+  state.regionPoint = null;
   state.regionRect = rect;
-  state.queueFilter = "queue";
-  state.selectedImage = null;
-  state.selectedFindingId = null;
-  state.openRecord = null;
-  state.reviewFeedback = "";
-  state.galleryVisible = GALLERY_PAGE_SIZE;
+  // Çizimi bitiren tıklama ayrıca nokta seçimi sayılmasın.
   state.ignoreMarkerUntil = Date.now() + 350;
-  $("#reviewSection").hidden = true;
-  $("#mapResult").textContent = "";
-  $("#downloadAreaSummary").hidden = false;
-  renderGeoPoints();
-  renderGallery();
-  updateRegionSummary();
-  updateAnalyzeButton();
-  renderWorkOrders();
-  const inRegion = state.geoPoints.filter(pointInSelection);
-  const imageCount = inRegion.filter((point) => point.kind !== "citizen_report").length;
-  const reportCount = inRegion.length - imageCount;
-  $("#mapStatus").textContent =
-    `${selectionLabel()}: ${imageCount} kare ve ${reportCount} vatandaş bildirimi var.`;
-  void loadRecords({ selectFirst: true }).catch((error) => {
-    showNotice(`Seçilen alanın verileri yüklenemedi. ${error.message}`);
-  });
-  renderOverview();
+  void applySelectionChange();
+  openScreen();
 }
 
-async function clearRegion() {
-  removeDraft();
+function clearRegion() {
   resetPlaceSearch();
-  state.regionRect?.remove();
-  state.regionRect = null;
-  state.regionBounds = null;
-  state.selectedDistrict = "";
   state.selectedCategory = "";
-  removeDistrictLayer();
   $("#districtSelect").value = "";
   $("#categorySelect").value = "";
-  state.queueFilter = "queue";
-  state.selectedImage = null;
-  state.selectedFindingId = null;
-  state.openRecord = null;
-  state.reviewFeedback = "";
   state.galleryFilter = "all";
   state.gallerySort = "recommended";
   state.gallerySearch = "";
-  state.galleryVisible = GALLERY_PAGE_SIZE;
   $("#gallerySearch").value = "";
   $("#gallerySort").value = "recommended";
-  $("#findingsSection").hidden = true;
-  $("#reviewSection").hidden = true;
-  $("#downloadAreaSummary").hidden = true;
-  $("#mapResult").textContent = "";
-  renderGeoPoints();
-  renderGallery();
-  updateRegionSummary();
-  updateAnalyzeButton();
-  renderWorkOrders();
-  $("#mapStatus").textContent =
-    `${state.geoPoints.length} Düzce GPS noktası gösteriliyor. Üstten ilçe ve konum türü seçebilir, noktalara tıklayarak kareleri inceleyebilir veya yeni bir alan çizebilirsiniz.`;
-  try {
-    await loadRecords();
-  } catch (error) {
-    showNotice(`Veriler yüklenemedi. ${error.message}`);
-  }
-  renderOverview();
+  applyDistrictSelection("");
 }
 
 /* Veri yükleme */
@@ -810,12 +754,12 @@ async function loadGeoPoints() {
   state.geoPoints = await fetchJson("/api/geo-images");
   renderGeoPoints();
   renderGallery();
-  updateRegionSummary();
+  renderMapStatus();
   updateAnalyzeButton();
   void loadOverview();
 }
 
-async function loadRecords({ selectFirst = false } = {}) {
+async function loadRecords() {
   const params = new URLSearchParams({
     class_name: "Tümü",
     confidence: CONFIDENCE,
@@ -838,10 +782,7 @@ async function loadRecords({ selectFirst = false } = {}) {
   }
 
   refreshFindings();
-  if (selectFirst) {
-    state.selectedFindingId = state.findings[0]?.id ?? null;
-    renderFindings();
-  }
+  renderFindings();
 }
 
 async function fetchRecordOutsideRegion(image) {
@@ -926,6 +867,12 @@ function buildGalleryItems() {
       Number(b.captured_at ?? 0) - Number(a.captured_at ?? 0)
       || a.index - b.index);
   } else {
+    if (state.regionPoint) {
+      const { lat, lng } = state.regionPoint;
+      const distance = (item) => distanceMeters(lat, lng, item.latitude, item.longitude);
+      filtered.sort((a, b) => distance(a) - distance(b));
+      return { items: filtered, counts, total: base.length };
+    }
     const rank = (item) => (item.findingCount > 0 ? 0 : item.analyzed ? 1 : 2);
     filtered.sort((a, b) =>
       rank(a) - rank(b)
@@ -964,11 +911,10 @@ function renderGalleryCard(item) {
     <button type="button" class="gallery-card${active ? " active" : ""}" data-gallery-image="${escapeHtml(item.image)}" aria-pressed="${active}">
       <span class="gallery-thumb">
         <img src="${thumbUrl}" alt="${escapeHtml(`${district} ${category} sokak görseli`)}" loading="lazy" decoding="async">
-        <span class="gallery-badge badge-${badge.cls}"${title}>${escapeHtml(badge.label)}</span>
+        ${badge.cls === "clear" ? "" : `<span class="gallery-badge badge-${badge.cls}"${title}>${escapeHtml(badge.label)}</span>`}
       </span>
       <span class="gallery-card-body">
-        <strong>${escapeHtml(district)}${category ? ` · ${escapeHtml(category)}` : ""}</strong>
-        <span class="gallery-file">${escapeHtml(item.imageName)}</span>
+        <strong>${escapeHtml(category || district)}</strong>
       </span>
     </button>`;
 }
@@ -981,12 +927,20 @@ function syncGalleryActive() {
   }
 }
 
+function nearestImagePoint() {
+  if (!state.regionPoint) return null;
+  const { lat, lng } = state.regionPoint;
+  return state.geoPoints
+    .filter((point) => point.kind !== "citizen_report"
+      && (!state.selectedCategory || point.sampling_category === state.selectedCategory))
+    .map((point) => ({ ...point, distance: distanceMeters(lat, lng, point.latitude, point.longitude) }))
+    .sort((a, b) => a.distance - b.distance)[0] ?? null;
+}
+
 function renderGallery() {
-  if (!state.geoPoints.length) {
-    $("#galleryCount").textContent = "0 kare";
-    $("#gallerySummary").textContent = "";
+  $("#gallerySection").hidden = !hasSelection();
+  if (!hasSelection()) {
     $("#galleryGrid").innerHTML = "";
-    $("#galleryMore").hidden = true;
     state.galleryItems = [];
     return;
   }
@@ -1002,26 +956,23 @@ function renderGallery() {
   }
   if ($("#gallerySort").value !== state.gallerySort) $("#gallerySort").value = state.gallerySort;
 
-  $("#galleryCount").textContent = `${total} kare`;
   const shown = Math.min(state.galleryVisible, items.length);
-  const scope = selectionLabel();
-  const filtersActive = state.galleryFilter !== "all" || Boolean(state.gallerySearch.trim());
-  let summary =
-    `${scope}: ${total} kare · ${counts.analyzed} analiz edildi · ${counts.pending} bekliyor · ` +
-    `${counts.findings} karede bulgu var.`;
-  if (items.length) {
-    summary += filtersActive
-      ? ` Filtreye uyan ${items.length} kareden ${shown} tanesi gösteriliyor.`
-      : (shown < items.length ? ` İlk ${shown} kare gösteriliyor.` : "");
-  }
-  $("#gallerySummary").textContent = summary;
+  if ($("#reviewSection").hidden) $("#galleryTitle").textContent = selectionLabel();
+  $("#gallerySummary").textContent = items.length === total
+    ? `${total} görsel`
+    : `${total} görselden filtreye uyan ${items.length} tanesi`;
+  $("#downloadAreaSummary").hidden = !total;
 
   const grid = $("#galleryGrid");
   if (!items.length) {
     const message = total
       ? "Bu filtreye veya aramaya uygun kare yok. Farklı bir filtre seçin ya da aramayı temizleyin."
-      : "Bu seçimde sokak görseli yok. Farklı bir ilçe, konum türü veya alan deneyin.";
-    grid.innerHTML = `<p class="empty-report gallery-empty">${escapeHtml(message)}</p>`;
+      : "Burada sokak görseli yok. Haritada başka bir ilçe veya nokta seçin.";
+    const nearest = total ? null : nearestImagePoint();
+    const nearestHtml = nearest
+      ? `<button class="button-secondary" type="button" data-goto-nearest>En yakın görsellere git (${formatDistance(nearest.distance)})</button>`
+      : "";
+    grid.innerHTML = `<div class="empty-state"><p>${escapeHtml(message)}</p>${nearestHtml}</div>`;
   } else {
     grid.innerHTML = items.slice(0, shown).map(renderGalleryCard).join("");
   }
@@ -1103,13 +1054,6 @@ function renderFindingCard(item) {
 }
 
 function renderFindings() {
-  const section = $("#findingsSection");
-  if (!hasSelection()) {
-    section.hidden = true;
-    return;
-  }
-  section.hidden = false;
-
   const items = state.findings;
   const counts = {
     pending: items.filter((item) => item.queueState === "pending").length,
@@ -1130,32 +1074,9 @@ function renderFindings() {
     if (filter === "ordered") return item.queueState === "ordered";
     return true;
   });
-  $("#priorityFindingCount").textContent = `${visible.length} bulgu`;
+  $("#findingsScope").textContent = `${selectionLabel()} · ${visible.length} bulgu`;
 
-  $("#prioritySummary").innerHTML = [
-    ["pending", "İnceleme bekleyen", counts.pending],
-    ["approved", "Onaylı · iş emri bekliyor", counts.approved],
-    ["ordered", "İş emrinde", counts.ordered],
-    ["eliminated", "Elendi", counts.eliminated],
-  ].map(([key, label, value]) =>
-    `<span class="summary-chip ${key}">${escapeHtml(label)} <strong>${value}</strong></span>`
-  ).join("");
-
-  const nextStep = $("#priorityNextStep");
-  if (!counts.total) {
-    nextStep.textContent =
-      "Bu seçimde sorun bulgusu yok. Haritadan başka bir ilçe, konum türü veya alan seçebilir ya da karelere tıklayarak tek tek inceleyebilirsiniz.";
-  } else if (!counts.queue) {
-    nextStep.textContent =
-      `Bu seçimdeki tüm bulgular değerlendirildi: ${counts.ordered} bulgu iş emrine dönüştü, ${counts.eliminated} bulgu elendi.`;
-  } else {
-    const steps = [];
-    if (counts.pending) steps.push(`${counts.pending} bulguyu inceleyip onaylayın veya eleyin`);
-    if (counts.approved) steps.push(`${counts.approved} onaylı bulguyu iş emrine dönüştürün`);
-    nextStep.textContent = `Sonraki adım: ${steps.join("; ")}.`;
-  }
-
-  const filterLabels = { queue: "Kuyruk", eliminated: "Elendi", ordered: "İş emrinde", all: "Tümü" };
+  const filterLabels = { queue: "Bekleyen", eliminated: "Elendi", ordered: "İş emrinde", all: "Tümü" };
   const filterCounts = { ...counts, all: counts.total };
   for (const button of $$("#priorityQueueTabs [data-finding-filter]")) {
     const key = button.dataset.findingFilter;
@@ -1181,7 +1102,28 @@ function renderFindings() {
 
 /* İnceleme paneli */
 
-async function openFrame(image, preferredDetectionId = null) {
+function isRevealed(record) {
+  return state.revealedImages.has(record.image);
+}
+
+function shownDetections(record) {
+  return isRevealed(record) ? record.detections : [];
+}
+
+function firstProblemId(record) {
+  return record?.detections.find((item) => item.class_id !== 0)?.id ?? null;
+}
+
+function showReview(origin) {
+  state.reviewOrigin = origin;
+  state.reviewFeedback = "";
+  $("#reviewSection").hidden = false;
+  openScreen();
+  renderFindings();
+  renderReview();
+}
+
+async function openFrame(image, preferredDetectionId = null, origin = "map") {
   let record = state.records.find((item) => item.image === image)
     ?? (state.openRecord?.image === image ? state.openRecord : null);
   if (!record) {
@@ -1201,51 +1143,48 @@ async function openFrame(image, preferredDetectionId = null) {
     showNotice("Kare bulunamadı.");
     return;
   }
-  const actionables = record.detections.filter((detection) => detection.class_id !== 0);
-  const preferred = preferredDetectionId
-    ? actionables.find((detection) => detection.id === preferredDetectionId)
-    : null;
-  const finding = preferred ?? actionables[0] ?? null;
   state.selectedImage = image;
-  state.selectedFindingId = finding?.id ?? null;
-  state.reviewFeedback = "";
-  renderFindings();
-  renderReview();
-  $("#reviewSection").scrollIntoView({ behavior: "auto", block: "start" });
+  if (preferredDetectionId) state.revealedImages.add(image);
+  const preferred = record.detections.find((item) => item.id === preferredDetectionId && item.class_id !== 0);
+  state.selectedFindingId = preferred?.id ?? (isRevealed(record) ? firstProblemId(record) : null);
+  showReview(origin);
 }
 
-function openFinding(id) {
+function openFinding(id, origin = "findings") {
   const item = state.findings.find((finding) => finding.id === id);
   if (!item) return;
   state.selectedFindingId = item.id;
   state.selectedImage = item.image;
+  state.revealedImages.add(item.image);
   state.openRecord = getReviewRecord() ?? state.openRecord;
-  state.reviewFeedback = "";
-  renderFindings();
-  renderReview();
-  $("#reviewSection").scrollIntoView({ behavior: "auto", block: "start" });
+  showReview(origin);
 }
 
-function stepFinding(step) {
-  if (!state.findings.length) return;
-  const index = state.findings.findIndex((item) => item.id === state.selectedFindingId);
-  let nextIndex;
-  if (index < 0) nextIndex = step > 0 ? 0 : state.findings.length - 1;
-  else nextIndex = (index + step + state.findings.length) % state.findings.length;
-  openFinding(state.findings[nextIndex].id);
+function stepReview(step) {
+  const next = (items, index) => items[(index + step + items.length) % items.length];
+  if (state.reviewOrigin === "findings") {
+    const index = state.findings.findIndex((item) => item.id === state.selectedFindingId);
+    if (index >= 0) openFinding(next(state.findings, index).id);
+    return;
+  }
+  const index = state.galleryItems.findIndex((item) => item.image === state.selectedImage);
+  if (state.reviewOrigin === "map" && index >= 0) void openFrame(next(state.galleryItems, index).image);
 }
 
 async function analyzeFrame() {
   const record = getReviewRecord();
-  if (
-    !record
-    || record.analysis_status !== "not_analyzed"
-    || state.reviewBusy
-    || state.analyzing
-    || state.frameAnalyzing
-    || !canManage()
-  ) return;
+  if (!record || isRevealed(record) || state.reviewBusy || state.frameAnalyzing) return;
   const image = record.image;
+  // Daha önce analiz edilen karede kayıtlı sonuç açılır; yeniden analiz
+  // bulgu kimliklerini değiştirip verilmiş kararları koparırdı.
+  if (record.analysis_status !== "not_analyzed") {
+    state.revealedImages.add(image);
+    state.selectedFindingId = firstProblemId(record);
+    renderFindings();
+    renderReview();
+    return;
+  }
+  if (state.analyzing || !canManage()) return;
   state.frameAnalyzing = image;
   state.reviewFeedback = "";
   updateAnalyzeButton();
@@ -1253,21 +1192,13 @@ async function analyzeFrame() {
   try {
     const params = new URLSearchParams({ image, confidence: CONFIDENCE });
     await fetchJson(`/api/infer?${params}`, { method: "POST" });
-    state.frameAnalyzing = null;
+    state.revealedImages.add(image);
     await loadRecords();
     await loadGeoPoints();
-    const updated = getReviewRecord();
-    const problemCount = (updated?.detections ?? []).filter((item) => item.class_id !== 0).length;
-    state.selectedFindingId = (updated?.detections ?? []).find((item) => item.class_id !== 0)?.id ?? null;
-    state.reviewFeedback = problemCount
-      ? `Kare analiz edildi: ${problemCount} sorun bulgusu bulundu.`
-      : "Kare analiz edildi: model bu karede sorun bulgusu üretmedi.";
-    showNotice(state.reviewFeedback);
+    if (state.selectedImage === image) state.selectedFindingId = firstProblemId(getReviewRecord());
     renderFindings();
   } catch (error) {
-    state.frameAnalyzing = null;
-    state.reviewFeedback = `Kare analiz edilemedi: ${error.message}`;
-    showNotice(`Kare analiz edilemedi. ${error.message}`);
+    showNotice(`Görsel analiz edilemedi. ${error.message}`);
   } finally {
     state.frameAnalyzing = null;
     updateAnalyzeButton();
@@ -1320,36 +1251,6 @@ function paintBoxes(context, detections, view) {
   }
 }
 
-function applyImageZoom() {
-  const stage = $("#canvasWrap .image-stage");
-  if (stage) stage.style.width = `${state.imageZoom * 100}%`;
-  const label = $("#zoomLabel");
-  if (label) label.textContent = `%${Math.round(state.imageZoom * 100)}`;
-  const zoomOutButton = $("#zoomOut");
-  const zoomInButton = $("#zoomIn");
-  if (zoomOutButton) zoomOutButton.disabled = state.imageZoom <= ZOOM_MIN;
-  if (zoomInButton) zoomInButton.disabled = state.imageZoom >= ZOOM_MAX;
-}
-
-function redrawReviewBoxes() {
-  const record = getReviewRecord();
-  if (!record) return;
-  drawBoxes(state.boxesVisible ? record.detections : []);
-}
-
-function changeImageZoom(delta) {
-  const next = Math.round((state.imageZoom + delta) / ZOOM_STEP) * ZOOM_STEP;
-  state.imageZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
-  applyImageZoom();
-  requestAnimationFrame(redrawReviewBoxes);
-}
-
-function resetImageZoom() {
-  state.imageZoom = ZOOM_MIN;
-  applyImageZoom();
-  requestAnimationFrame(redrawReviewBoxes);
-}
-
 /* Tam ekran görsel görüntüleyici */
 
 const VIEWER_MAX_ZOOM = 8;
@@ -1361,6 +1262,7 @@ const viewer = {
   y: 0,
   fit: 1,
   detections: [],
+  review: false,
   pointers: new Map(),
 };
 
@@ -1368,15 +1270,17 @@ function viewerIsOpen() {
   return $("#imageViewer").open;
 }
 
-function openViewer(src, { title = "", detections = [] } = {}) {
+function openViewer(src, { title = "", detections = [], review = false } = {}) {
   const image = $("#viewerImage");
   viewer.detections = detections;
+  viewer.review = review;
   viewer.pointers.clear();
   $("#viewerTitle").textContent = title;
   image.alt = title || "Büyütülmüş fotoğraf";
   image.style.visibility = "hidden";
   $("#viewerStatus").textContent = "Görsel yükleniyor…";
   $("#viewerBoxes").hidden = !detections.length;
+  syncAnalyzeButton($("#viewerAnalyze"), review ? getReviewRecord() : null);
   image.onload = () => {
     $("#viewerStatus").textContent = "";
     image.style.visibility = "visible";
@@ -1384,7 +1288,6 @@ function openViewer(src, { title = "", detections = [] } = {}) {
   };
   image.onerror = () => { $("#viewerStatus").textContent = "Görsel yüklenemedi."; };
   if (!viewerIsOpen()) $("#imageViewer").showModal();
-  document.body.classList.add("viewer-open");
   image.src = src;
   fitViewer();
 }
@@ -1463,9 +1366,28 @@ function openReviewViewer() {
   const record = getReviewRecord();
   if (!record) return;
   openViewer(`/${record.image}`, {
-    title: (record.image || "").split("/").pop(),
-    detections: record.detections,
+    title: $("#imageName").textContent,
+    detections: shownDetections(record),
+    review: true,
   });
+}
+
+function syncAnalyzeButton(button, record) {
+  const pending = record?.analysis_status === "not_analyzed";
+  const busy = Boolean(record) && state.frameAnalyzing === record.image;
+  button.hidden = !record || isRevealed(record) || (pending && !canManage());
+  button.disabled = Boolean(state.frameAnalyzing || (pending && state.analyzing));
+  button.textContent = busy ? "Analiz ediliyor…" : "Analiz et";
+}
+
+function syncReviewViewer(record) {
+  if (!viewerIsOpen() || !viewer.review) return;
+  viewer.detections = shownDetections(record);
+  $("#viewerBoxes").hidden = !viewer.detections.length;
+  syncAnalyzeButton($("#viewerAnalyze"), record);
+  $("#viewerStatus").textContent =
+    isRevealed(record) && !viewer.detections.length ? "Model bu görselde bulgu üretmedi." : "";
+  updateViewer();
 }
 
 function handleViewerKey(event) {
@@ -1502,6 +1424,7 @@ function renderFrameMeta(record) {
     }
   }
   entries.push(["Kaynak", point?.source || (String(record.image).includes("ground_truth") ? "Referans kümesi" : "Mapillary")]);
+  entries.push(["Dosya", (record.image || "").split("/").pop()]);
   entries.push(["Durum", record.analysis_status === "not_analyzed" ? "Analiz bekliyor" : "Analiz edildi"]);
   container.innerHTML = entries
     .map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`)
@@ -1517,40 +1440,22 @@ function renderReview() {
     return;
   }
   section.hidden = false;
-  const detections = record.detections;
-  const problemCount = detections.filter((detection) => detection.class_id !== 0).length;
-  const rampCount = detections.length - problemCount;
+  const detections = shownDetections(record);
   const imageName = (record.image || "").split("/").pop();
-  const frameAnalyzing = state.frameAnalyzing === record.image;
-  const notAnalyzed = record.analysis_status === "not_analyzed";
   const point = state.geoPoints.find((item) => item.image === record.image);
   const categoryLabel = point?.sampling_category
     ? (samplingCategoryLabels[point.sampling_category] ?? point.sampling_category)
     : "";
-
-  if (state.zoomImage !== record.image) {
-    state.zoomImage = record.image;
-    state.imageZoom = ZOOM_MIN;
-  }
-  applyImageZoom();
-
-  $("#imageName").textContent = imageName;
-  $("#imageMetaLine").textContent = [point?.district || "Düzce", categoryLabel].filter(Boolean).join(" · ");
-  $("#imageDetectionCount").textContent = frameAnalyzing
-    ? "Analiz ediliyor…"
-    : notAnalyzed
-      ? "Analiz edilmedi"
-      : `${detections.length} kutu`;
-  $("#frameSummary").textContent = frameAnalyzing
-    ? "Kare analiz ediliyor…"
-    : notAnalyzed
-      ? "Bu kare henüz analiz edilmedi. Sağdaki “Analiz et” düğmesiyle modeli bu kare üzerinde çalıştırabilirsiniz."
-      : detections.length
-        ? `${problemCount} sorun bulgusu · ${rampCount} erişilebilir rampa. Kutular görselin üzerinde gösteriliyor.`
-        : "Model bu karede bulgu üretmedi. Bu, sorun olmadığı anlamına gelmez.";
+  $("#imageName").textContent = [point?.district || "Düzce", categoryLabel].filter(Boolean).join(" · ");
+  syncAnalyzeButton($("#analyzeFrame"), record);
+  const closeLabels = { map: "✕ Haritaya dön", findings: "✕ Bulgulara dön", orders: "✕ İş emirlerine dön" };
+  const fromPlace = state.reviewOrigin === "map" && hasSelection();
+  $("#closeScreen").textContent = closeLabels[state.reviewOrigin];
+  $("#backToGallery").hidden = !fromPlace;
+  $("#galleryTitle").textContent = fromPlace ? selectionLabel() : "Görsel inceleme";
 
   const toggleBoxes = $("#toggleBoxes");
-  toggleBoxes.disabled = detections.length === 0;
+  toggleBoxes.hidden = detections.length === 0;
   toggleBoxes.setAttribute("aria-pressed", String(state.boxesVisible));
   toggleBoxes.textContent = state.boxesVisible ? "Kutuları gizle" : "Kutuları göster";
   renderFrameMeta(record);
@@ -1578,50 +1483,34 @@ function renderReview() {
 
   renderFindingPanel(record);
   syncGalleryActive();
-  const disableNav = !state.findings.length || state.reviewBusy;
-  $("#previousFinding").disabled = disableNav;
-  $("#nextFinding").disabled = disableNav;
+  syncReviewViewer(record);
+  const steppable = state.reviewOrigin === "findings"
+    ? state.findings.length > 1
+    : state.reviewOrigin === "map" && state.galleryItems.length > 1 && state.galleryItems.some((item) => item.image === record.image);
+  for (const button of [$("#previousFinding"), $("#nextFinding")]) {
+    button.hidden = !steppable;
+    button.disabled = state.reviewBusy;
+  }
 }
 
 function renderFindingPanel(record) {
   const panel = $("#findingPanel");
   const empty = $("#noFindingMessage");
-  const detection = record.detections.find(
+  const detections = shownDetections(record);
+  const detection = detections.find(
     (item) => item.id === state.selectedFindingId && item.class_id !== 0
   ) ?? null;
 
   if (!detection) {
     panel.hidden = true;
     empty.hidden = false;
-    const emptyText = $("#noFindingText");
-    const analyzeButton = $("#analyzeFrame");
-    const problemCount = record.detections.filter((item) => item.class_id !== 0).length;
-    const frameAnalyzing = state.frameAnalyzing === record.image;
-    analyzeButton.hidden = true;
-    analyzeButton.disabled = false;
-    analyzeButton.textContent = "Analiz et";
-    if (record.analysis_status === "not_analyzed") {
-      if (frameAnalyzing) {
-        emptyText.textContent = "Kare analiz ediliyor…";
-        analyzeButton.hidden = false;
-        analyzeButton.disabled = true;
-        analyzeButton.textContent = "Analiz ediliyor…";
-      } else if (canManage()) {
-        emptyText.textContent =
-          "Bu kare henüz analiz edilmedi. Modeli bu kare üzerinde çalıştırmak için “Analiz et” düğmesine basın.";
-        analyzeButton.hidden = false;
-        analyzeButton.disabled = Boolean(state.frameAnalyzing || state.analyzing);
-      } else {
-        emptyText.textContent =
-          "Bu kare henüz analiz edilmedi. Analiz için yönetici veya incelemeci yetkisi gerekir.";
-      }
-    } else if (record.detections.length > 0 && problemCount === 0) {
-      emptyText.textContent =
-        "Bu karede yalnızca erişilebilir rampa bilgisi var; iş emri gerektiren bir sorun bulgusu yok.";
-    } else {
-      emptyText.textContent =
-        "Bu karede model bir sorun bulgusu üretmedi. Bu, sorun olmadığı anlamına gelmez; vatandaş bildirimiyle kayıt açılabilir.";
-    }
+    let text = "Bu görselde model bir sorun bulmadı. Bu, sorun olmadığı anlamına gelmez.";
+    if (state.frameAnalyzing === record.image) text = "Görsel analiz ediliyor…";
+    else if (record.analysis_status === "not_analyzed" && !canManage()) {
+      text = "Bu görsel henüz analiz edilmedi. Analiz için yönetici veya incelemeci yetkisi gerekir.";
+    } else if (!isRevealed(record)) text = "Sorunları görmek için “Analiz et” düğmesine basın.";
+    else if (detections.length) text = "Bu görselde yalnızca erişilebilir rampa bulundu; sorun yok.";
+    $("#noFindingText").textContent = text;
     return;
   }
 
@@ -2022,11 +1911,11 @@ function renderWorkOrders() {
   if (!visible.length) {
     const message = orders.length
       ? "Seçilen duruma uygun iş emri yok."
-      : "Henüz iş emri yok. 1. adımda alan seçip analiz edin, bulguyu onaylayın ve iş emri oluşturun.";
+      : "Henüz iş emri yok. Bir bulguyu onayladığınızda iş emri oluşturabilirsiniz.";
     list.innerHTML = `
       <div class="empty-state">
         <p>${escapeHtml(message)}</p>
-        ${orders.length ? "" : '<button class="button-secondary" type="button" data-goto-map>1. adıma git</button>'}
+        ${orders.length ? "" : '<button class="button-secondary" type="button" data-goto-map>Haritaya git</button>'}
       </div>`;
     return;
   }
@@ -2041,6 +1930,7 @@ function focusOrder(orderId) {
     card = document.getElementById(`work-order-${orderId}`);
   }
   if (!card) return;
+  showView("orders");
   card.scrollIntoView({ behavior: "auto", block: "center" });
   card.classList.add("highlight");
   window.setTimeout(() => card.classList.remove("highlight"), 2200);
@@ -2235,6 +2125,7 @@ async function openCitizenReport(reportId) {
     showNotice("Vatandaş bildirimi bulunamadı.");
     return;
   }
+  showView("orders");
   $("#citizenDetails").open = true;
   card.scrollIntoView({ behavior: "auto", block: "center" });
   card.classList.add("highlight");
@@ -2275,24 +2166,14 @@ async function analyzeRegion() {
       if (result.analyzed_count === 0 || result.remaining <= 0) break;
     }
     state.queueFilter = "queue";
-    state.selectedImage = null;
-    state.selectedFindingId = null;
-    state.openRecord = null;
-    state.reviewFeedback = "";
-    $("#reviewSection").hidden = true;
-    syncGalleryActive();
-    await loadRecords({ selectFirst: true });
+    closeReview();
+    await loadRecords();
     const doneText = analyzedTotal
       ? `${analyzedTotal} kare analiz edildi, ${detectionsTotal} model bulgusu üretildi.` +
-        (state.findings.length
-          ? " Bulgular 2. adımda listelendi; incelemek için “İncele” düğmesine basın."
-          : " Bu seçimde sorun bulgusu çıkmadı; kareleri haritadan tek tek inceleyebilirsiniz.")
+        (state.findings.length ? " Bulgular sekmesinden inceleyebilirsiniz." : "")
       : "Seçimde analiz edilecek yeni kare kalmadı.";
     resultLine.textContent = doneText;
     showNotice(doneText);
-    if (state.findings.length) {
-      $("#findingsSection").scrollIntoView({ behavior: "auto", block: "start" });
-    }
   } catch (error) {
     const errorText = `Bölge analizi tamamlanamadı: ${error.message}`;
     resultLine.textContent = errorText;
@@ -2495,18 +2376,6 @@ function renderPlaceResults() {
   resultsBox.hidden = false;
 }
 
-function nearbyDatasetFrames(latitude, longitude) {
-  return state.geoPoints
-    .filter((point) => point.kind !== "citizen_report" && point.image)
-    .map((point) => ({
-      ...point,
-      distance: distanceMeters(latitude, longitude, point.latitude, point.longitude),
-    }))
-    .filter((point) => point.distance <= PLACE_NEARBY_RADIUS_METERS)
-    .sort((a, b) => a.distance - b.distance)
-    .slice(0, PLACE_NEARBY_LIMIT);
-}
-
 function renderPlaceQueryPanel() {
   const panel = $("#placeQueryPanel");
   const query = state.placeQuery;
@@ -2516,9 +2385,6 @@ function renderPlaceQueryPanel() {
     return;
   }
   const photo = query.photo;
-  const nearby = nearbyDatasetFrames(query.latitude, query.longitude)
-    .filter((point) => point.image !== photo?.image);
-
   let photoHtml = "";
   if (query.status === "loading") {
     photoHtml = `
@@ -2583,30 +2449,6 @@ function renderPlaceQueryPanel() {
       </article>`;
   }
 
-  const nearbyHtml = nearby.length
-    ? `
-      <div class="place-nearby">
-        <h4>Yakındaki veri kümesi kareleri (${PLACE_NEARBY_RADIUS_METERS} m içinde)</h4>
-        <div class="place-nearby-list">
-          ${nearby.map((point) => {
-            const status = point.analysis_status === "not_analyzed"
-              ? "Analiz bekliyor"
-              : `${point.pending_problem_count ?? 0} incelenecek · ${point.approved_problem_count ?? 0} onaylı`;
-            return `
-              <div class="place-nearby-item">
-                ${photoButton(`/${point.image}`, point.district || "Düzce", `<img src="/api/thumbnail?image=${encodeURIComponent(point.image)}&w=320" alt="" loading="lazy" decoding="async">`, point.image)}
-                <div>
-                  <strong>${escapeHtml(point.district || "Düzce")}</strong>
-                  <span>${formatDistance(point.distance)} uzakta · ${escapeHtml(status)}</span>
-                  <span class="place-nearby-file">${escapeHtml((point.image || "").split("/").pop())}</span>
-                </div>
-                <button type="button" class="button-secondary" data-place-open-frame="${escapeHtml(point.image)}">İncele</button>
-              </div>`;
-          }).join("")}
-        </div>
-      </div>`
-    : `<p class="place-nearby-empty">${PLACE_NEARBY_RADIUS_METERS} m yakınında veri kümesinde kayıtlı kare yok.</p>`;
-
   panel.innerHTML = `
     <div class="place-query-head">
       <div>
@@ -2617,8 +2459,7 @@ function renderPlaceQueryPanel() {
       </div>
       <button type="button" class="button-secondary place-close" data-place-close="1" aria-label="Konum sorgusunu kapat">Kapat</button>
     </div>
-    ${photoHtml}
-    ${nearbyHtml}`;
+    ${photoHtml}`;
   panel.hidden = false;
 }
 
@@ -2685,12 +2526,15 @@ async function selectPlaceResult(index) {
   };
   $("#placeResults").hidden = true;
   $("#placeSearchStatus").textContent = `${place.name} seçildi. Harita konuma taşınıyor…`;
-  if (state.map) state.map.flyTo([place.latitude, place.longitude], 16, { duration: 0.8 });
+  if (state.map) {
+    const district = state.districts.some((item) => item.district === place.district) ? place.district : "";
+    selectMapPoint(window.L.latLng(place.latitude, place.longitude), district, { open: false });
+  }
   setPlacePin(place.latitude, place.longitude, `${place.name} (aranan konum)`);
   renderPlaceQueryPanel();
   if (!canManage()) {
     $("#placeSearchStatus").textContent =
-      `${place.name} seçildi. Canlı fotoğraf çekmek için yönetici veya incelemeci yetkisi gerekir; yakındaki veri kümesi kareleri listelendi.`;
+      `${place.name} seçildi. Canlı fotoğraf çekmek için yönetici veya incelemeci yetkisi gerekir; yakındaki görseller için “Görselleri aç” düğmesine basın.`;
     return;
   }
   await capturePlacePhoto(requestId);
@@ -2698,7 +2542,7 @@ async function selectPlaceResult(index) {
 
 async function openPlaceFrame(image, analyze = false) {
   await openFrame(image);
-  if (analyze && canManage() && state.selectedImage === image) {
+  if (analyze && state.selectedImage === image) {
     await analyzeFrame();
   }
 }
@@ -2744,11 +2588,6 @@ $("#selectMapRegion").addEventListener("click", () => {
     cancelDraw();
     return;
   }
-  if (state.selectedDistrict) {
-    state.selectedDistrict = "";
-    removeDistrictLayer();
-    $("#districtSelect").value = "";
-  }
   setDrawing(true);
 });
 
@@ -2760,7 +2599,7 @@ $("#categorySelect").addEventListener("change", (event) => {
   applyCategorySelection(event.target.value);
 });
 
-$("#clearMapRegion").addEventListener("click", () => { void clearRegion(); });
+$("#clearMapRegion").addEventListener("click", () => { clearRegion(); });
 $("#analyzeRegion").addEventListener("click", () => { void analyzeRegion(); });
 $("#downloadAreaSummary").addEventListener("click", () => { void downloadAreaSummary(); });
 
@@ -2826,6 +2665,14 @@ $("#gallerySearch").addEventListener("input", (event) => {
 });
 
 $("#galleryGrid").addEventListener("click", (event) => {
+  if (event.target.closest("[data-goto-nearest]")) {
+    const nearest = nearestImagePoint();
+    if (!nearest) return;
+    const latlng = window.L.latLng(nearest.latitude, nearest.longitude);
+    state.map.panTo(latlng);
+    selectMapPoint(latlng, nearest.district || "");
+    return;
+  }
   const card = event.target.closest("[data-gallery-image]");
   if (!card) return;
   void openFrame(card.dataset.galleryImage);
@@ -2836,15 +2683,33 @@ $("#galleryMore").addEventListener("click", () => {
   renderGallery();
 });
 
-$("#backToGallery").addEventListener("click", () => {
-  $("#gallerySection").scrollIntoView({ behavior: "auto", block: "start" });
-  const active = document.querySelector("#galleryGrid .gallery-card.active");
-  if (active) active.focus({ preventScroll: true });
+function returnToGallery() {
+  const image = state.selectedImage;
+  closeReview();
+  renderGallery();
+  $$("#galleryGrid [data-gallery-image]").find((card) => card.dataset.galleryImage === image)?.focus();
+}
+
+$("#backToGallery").addEventListener("click", returnToGallery);
+$("#openScreen").addEventListener("click", openScreen);
+$("#closeScreen").addEventListener("click", closeScreen);
+$("#placeScreen").addEventListener("cancel", (event) => {
+  // Esc: açık görselden önce görsel listesine, oradan haritaya döner.
+  if (event.target !== event.currentTarget || $("#backToGallery").hidden || $("#reviewSection").hidden) return;
+  event.preventDefault();
+  returnToGallery();
+});
+$("#placeScreen").addEventListener("close", (event) => {
+  // Olay gecikmeli gelir; ekran bu arada yeniden açıldıysa dokunma.
+  if (event.target === event.currentTarget && !event.currentTarget.open) resetScreen();
+});
+document.querySelector(".view-tabs").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-view-tab]");
+  if (!button) return;
+  showView(button.dataset.viewTab);
+  window.scrollTo({ top: 0, behavior: "auto" });
 });
 
-$("#zoomOut").addEventListener("click", () => changeImageZoom(-ZOOM_STEP));
-$("#zoomIn").addEventListener("click", () => changeImageZoom(ZOOM_STEP));
-$("#zoomReset").addEventListener("click", () => resetImageZoom());
 $("#toggleBoxes").addEventListener("click", () => {
   state.boxesVisible = !state.boxesVisible;
   renderReview();
@@ -2877,7 +2742,6 @@ $("#viewerBoxes").addEventListener("click", () => {
 $("#imageViewer").addEventListener("close", () => {
   viewer.pointers.clear();
   $("#viewerStage").classList.remove("dragging");
-  document.body.classList.remove("viewer-open");
 });
 $("#viewerStage").addEventListener("wheel", (event) => {
   event.preventDefault();
@@ -2934,9 +2798,10 @@ $("#priorityFindingList").addEventListener("click", (event) => {
   openFinding(button.dataset.openFinding);
 });
 
-$("#previousFinding").addEventListener("click", () => stepFinding(-1));
-$("#nextFinding").addEventListener("click", () => stepFinding(1));
+$("#previousFinding").addEventListener("click", () => stepReview(-1));
+$("#nextFinding").addEventListener("click", () => stepReview(1));
 $("#analyzeFrame").addEventListener("click", () => { void analyzeFrame(); });
+$("#viewerAnalyze").addEventListener("click", () => { void analyzeFrame(); });
 
 $("#frameFindings").addEventListener("click", (event) => {
   const button = event.target.closest("[data-select-finding]");
@@ -3015,8 +2880,7 @@ $("#workOrderStatusTabs").addEventListener("click", (event) => {
 $("#workOrderList").addEventListener("click", (event) => {
   const gotoButton = event.target.closest("[data-goto-map]");
   if (gotoButton) {
-    $("#mapSection").scrollIntoView({ behavior: "auto", block: "start" });
-    $("#selectMapRegion").focus({ preventScroll: true });
+    showView("map");
     return;
   }
   const verifyButton = event.target.closest("[data-order-verify]");
@@ -3037,7 +2901,7 @@ $("#workOrderList").addEventListener("click", (event) => {
   }
   const frameButton = event.target.closest("[data-open-order-frame]");
   if (!frameButton) return;
-  void openFrame(frameButton.dataset.openOrderFrame, frameButton.dataset.detectionId || null);
+  void openFrame(frameButton.dataset.openOrderFrame, frameButton.dataset.detectionId || null, "orders");
 });
 
 $("#workOrderList").addEventListener("submit", async (event) => {
@@ -3125,17 +2989,17 @@ document.addEventListener("keydown", (event) => {
     cancelDraw();
   } else if (event.key === "ArrowLeft" && state.selectedImage) {
     event.preventDefault();
-    stepFinding(-1);
+    stepReview(-1);
   } else if (event.key === "ArrowRight" && state.selectedImage) {
     event.preventDefault();
-    stepFinding(1);
+    stepReview(1);
   }
 });
 
 window.addEventListener("resize", () => {
   if (viewerIsOpen()) updateViewer();
   const record = getReviewRecord();
-  if (record) drawBoxes(state.boxesVisible ? record.detections : []);
+  if (record) drawBoxes(state.boxesVisible ? shownDetections(record) : []);
 });
 
 async function initialize() {
