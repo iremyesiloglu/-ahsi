@@ -2221,7 +2221,7 @@ def decide_work_order_verification(
             )
         verification = connection.execute(
             """
-            SELECT id, verdict FROM work_order_verifications
+            SELECT id, verdict, captured_after_work FROM work_order_verifications
             WHERE work_order_id = ?
             ORDER BY created_at DESC, rowid DESC
             LIMIT 1
@@ -2237,6 +2237,15 @@ def decide_work_order_verification(
             raise HTTPException(
                 status_code=409,
                 detail="Bu doğrulama zaten değerlendirildi; yeniden doğrulamak için yeni fotoğraf çekin",
+            )
+        if payload.verdict == "resolved" and not verification["captured_after_work"]:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Bu doğrulama karesi iş emrinin tamamlanmasından önce çekildi; "
+                    "çalışma sonrasını göstermediği için “Sorun giderildi” kaydedilemez. "
+                    "Yalnızca “Sorun devam ediyor” seçilebilir."
+                ),
             )
         note = payload.note.strip()
         connection.execute(

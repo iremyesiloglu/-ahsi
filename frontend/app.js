@@ -1713,7 +1713,7 @@ function renderVerificationCompare(order, verification) {
     : "";
   const timingNote = verification.captured_after_work
     ? `<p class="verification-note ok">Bu doğrulama karesi ${escapeHtml(afterDate || "güncel")} tarihli ve iş emrinin tamamlandığı ${escapeHtml(completedDate || "tarih")} tarihinden sonra çekilmiş. Çalışma sonrası durumu gösteriyor.</p>`
-    : `<p class="verification-note warn">Bu doğrulama karesi ${escapeHtml(afterDate || "tarihi bilinmiyor")} tarihli; iş emrinin tamamlandığı ${escapeHtml(completedDate || "tarih")} tarihinden önce çekilmiş. Mapillary’de bu noktada daha yeni sokak fotoğrafı yok — kare çalışma sonrasını göstermez, değerlendirmeyi buna göre yapın.</p>`;
+    : `<p class="verification-note warn">Bu doğrulama karesi ${escapeHtml(afterDate || "tarihi bilinmiyor")} tarihli; iş emrinin tamamlandığı ${escapeHtml(completedDate || "tarih")} tarihinden önce çekilmiş. Mapillary’de bu noktada daha yeni sokak fotoğrafı yok — kare çalışma sonrasını göstermez; bu nedenle “Sorun giderildi” seçilemez.</p>`;
   return `
     <div class="verification-compare">
       <figure class="verification-figure">
@@ -1784,15 +1784,23 @@ function renderOrderVerification(order) {
       </section>`;
   }
   const disabled = state.verificationBusy ? "disabled" : "";
+  const capturedAfterWork = Boolean(latest.captured_after_work);
+  const resolvedDisabled = !capturedAfterWork || state.verificationBusy ? "disabled" : "";
+  const resolvedTitle = capturedAfterWork
+    ? ""
+    : ' title="Doğrulama karesi iş bitiminden önce çekildiği için “Sorun giderildi” seçilemez"';
+  const verdictHint = capturedAfterWork
+    ? "“Sorun devam ediyor” seçilirse iş emri yeniden “Çalışma sürüyor” durumuna alınır."
+    : "Bu doğrulama karesi iş emrinin tamamlanmasından önce çekildiği için “Sorun giderildi” seçilemez; Mapillary’de iş bitiminden sonra çekilmiş yeni bir kare yok.";
   const verdictActions = canAct
     ? `
       <label for="verification-note-${id}">Doğrulama notu (isteğe bağlı)</label>
       <textarea id="verification-note-${id}" name="verification_note" rows="2" maxlength="1000" placeholder="Karede gözlemlediğiniz durumu kısaca yazın" ${disabled}></textarea>
       <div class="inline-actions">
-        <button class="primary-button verification-resolved" type="button" data-verification-verdict="resolved" data-order-id="${id}" ${disabled}>Sorun giderildi</button>
+        <button class="primary-button verification-resolved" type="button" data-verification-verdict="resolved" data-order-id="${id}" ${resolvedDisabled}${resolvedTitle}>Sorun giderildi</button>
         <button class="button-secondary verification-ongoing" type="button" data-verification-verdict="ongoing" data-order-id="${id}" ${disabled}>Sorun devam ediyor</button>
       </div>
-      <p class="verification-hint">“Sorun devam ediyor” seçilirse iş emri yeniden “Çalışma sürüyor” durumuna alınır.</p>`
+      <p class="verification-hint">${escapeHtml(verdictHint)}</p>`
     : '<p class="verification-hint">Değerlendirme için yönetici veya incelemeci yetkisi gerekir.</p>';
   return `
     <section class="verification-panel">

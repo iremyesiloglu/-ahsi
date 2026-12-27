@@ -462,13 +462,15 @@ Güven eşiği sabittir: **0.10**. Panelde yalnızca `best.pt` çalışır.
   eski kareyi (bulgu karesi veya vatandaş fotoğrafı) ve doğrulama karesini yan
   yana, mesafe ve çekim tarihiyle gösterir; kare iş emrinin tamamlanma
   tarihinden önce çekilmişse `captured_after_work` yüzünden sarı uyarı çıkar
-  ("kare çalışma sonrasını göstermez"). Kare 2026 tarihli değilse
+  ("kare çalışma sonrasını göstermez"); bu durumda **Sorun giderildi** düğmesi
+  kapalıdır ve yalnızca **Sorun devam ediyor** seçilebilir. Kare 2026 tarihli değilse
   (`capture_year_ok: false`) ayrıca `.verification-note.warn` ile Mapillary’de
   bu noktanın 2026 tarihli karesi bulunmadığı yazılır. Çalışan not yazıp **Sorun giderildi**
   veya **Sorun devam ediyor** seçer; `submitVerificationVerdict`
   `PATCH /api/work-orders/{id}/verification` isteğini `{verdict, note}` ile
-  gönderir. `resolved` iş emrini **Tamamlandı** bırakır, `ongoing` (onaydan
-  sonra) iş emrini yeniden **Çalışma sürüyor** durumuna alır ve
+  gönderir. `resolved` yalnızca iş bitiminden sonra çekilmiş doğrulama karesi için
+  kabul edilir (iş öncesi karede sunucu 409 döner) ve iş emrini **Tamamlandı** bırakır;
+  `ongoing` (onaydan sonra) iş emrini yeniden **Çalışma sürüyor** durumuna alır ve
   `completed_at` alanını temizler. Karar `work_order_verifications` tablosuna ve
   `work_order_events` tablosuna "Çözüm doğrulaması: ..." olayı olarak yazılır;
   karar verilmiş doğrulama ikinci kez değerlendirilemez (409). Doğrulanmış
@@ -596,7 +598,8 @@ veritabanının otomatik taşınmasını (takip kodu ekleme dahil), vatandaş ta
 kodunu ve genel yakın çevre kontrolünü, yakın çevre uyarısının reddedilen
 bildirimleri saymamasını, vatandaş fotoğrafının doğrulamada "önce" karesi
 olmasını ve model bulgusu iş emrinde iş sonrası kare tercihini, aynı çekim turu
-komşularının elenmesini, "sorun devam ediyor" kararının iş emrini yeniden açmasını
+komşularının elenmesini, iş öncesi karede "sorun giderildi" kararının reddedilmesini,
+"sorun devam ediyor" kararının iş emrini yeniden açmasını
 kontrol eder.
 
 ## 9. Sunumda kullanabileceğin kısa anlatım
@@ -624,7 +627,8 @@ kontrol eder.
 > fotoğrafla doğrula** düğmesi aynı noktanın güncel Mapillary fotoğrafını eski
 > kareyle yan yana getiriyor; çalışan 'sorun giderildi' derse iş kapanıyor,
 > 'sorun devam ediyor' derse iş emri yeniden açılıyor; yeni fotoğraf işten önce
-> çekilmişse sistem bunu dürüstçe uyarı olarak yazıyor. Vatandaş sayfasında da
+> çekilmişse sistem bunu dürüstçe uyarı olarak yazıyor ve 'Sorun giderildi'
+> seçeneğini kapatıp yalnızca 'Sorun devam ediyor'a izin veriyor. Vatandaş sayfasında da
 > konum seçilince yakın çevrede aynı sorun zaten bildirilmişse uyarı çıkıyor;
 > bildirim gönderen kısa bir takip kodu alıyor ve bu kodla İncelemede, İş emri
 > oluşturuldu veya Tamamlandı aşamasını görebiliyor. Modelin başarımı sınırlı olduğu
@@ -705,9 +709,11 @@ verebilmen.
   eski adaylara tercih edilir; kare 2026 tarihli değilse panel sarı notla
   Mapillary'de o noktanın 2026 karesi bulunmadığını söyler. Mapillary'de daha yeni kare yoksa
   eski bir kare getirilir ve panel "bu kare iş emrinin tamamlandığı tarihten
-  önce çekilmiş, çalışma sonrasını göstermez" uyarısını sarı kutuda gösterir;
-  karar yine de çalışanın notuyla kaydedilir. Yani sistem çalışanın kanıtına
-  yardımcı olur, otomatik "tamamlandı" onayı vermez.
+  önce çekilmiş, çalışma sonrasını göstermez" uyarısını sarı kutuda gösterir.
+  Bu durumda sistem "Sorun giderildi" kararını kabul etmez (409); yalnızca
+  "Sorun devam ediyor" kaydedilebilir. Yani sistem çalışanın kanıtına
+  yardımcı olur, otomatik "tamamlandı" onayı vermez ve iş öncesi kareyle
+  çözüldü beyanına izin vermez.
 - **Takip kodu neden güvenli?** Kod 8 karakterdir (32 karakterlik alfabe, I/O/0/1
   yok) ve 1 milyardan fazla olasılık vardır; yanıt yalnızca durum, tür ve
   tarihleri döndürür. Açıklama, fotoğraf, koordinat ve iletişim bilgisi

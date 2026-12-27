@@ -233,7 +233,10 @@ vatandaş bildirimlerinin toplamını gösterir.
    düğmesi aynı noktanın güncel Mapillary sokak fotoğrafını getirir, ilk kareyle
    yan yana gösterir ve **Sorun giderildi** / **Sorun devam ediyor** kararını
    kaydeder; "devam ediyor" iş emrini yeniden **Çalışma sürüyor** durumuna alır.
-   Model bulgusu iş emirlerindeki **Kareyi incele** düğmesi ilgili kareyi açar. **Vatandaş bildirimleri** bölümü açılır paneldedir: yeni bildirim
+   Doğrulama karesi iş emrinin tamamlanmasından önce çekilmişse **Sorun giderildi**
+   seçilemez (sunucu 409 döner); yalnızca **Sorun devam ediyor** kaydedilebilir.
+   Model bulgusu iş emirlerindeki **Kareyi incele** düğmesi ilgili kareyi açar.
+   **Vatandaş bildirimleri** bölümü açılır paneldedir: yeni bildirim
    **İncelemeye al** veya **Uygun değil** yapılır; incelemedeki bildirim için
    **İş emri oluştur** formu açılır. Her bildirim kartında vatandaşa verilen takip
    kodu görünür.
@@ -374,10 +377,12 @@ durumu **Çalışma sürüyor** ve **Tamamlandı** yap → **İş emirlerini CSV
   `data/place_queries/images/` altına kaydedilir ve metadata'ya `Mapillary (çözüm
   doğrulaması)` kaynağıyla eklenir. Panel eski kareyi (bulgu karesi veya vatandaş fotoğrafı) yeni kareyle
   yan yana gösterir; doğrulama karesi iş emri tamamlanmasından önce çekilmişse
-  bunu açıkça uyarı olarak yazar. Kare 2026 tarihli değilse panel ayrıca sarı
+  (`captured_after_work = 0`) bunu açıkça uyarı olarak yazar ve **Sorun giderildi**
+  seçeneğini kapatır. Kare 2026 tarihli değilse panel ayrıca sarı
   notla Mapillary’de bu noktanın 2026 tarihli karesi bulunmadığını söyler. `PATCH /api/work-orders/{id}/verification`
   gövdesi `{"verdict": "resolved" | "ongoing", "note": "..."}` olur:
-  `resolved` iş emrini **Tamamlandı** bırakır, `ongoing` iş emrini yeniden
+  `resolved` yalnızca iş bitiminden sonra çekilmiş doğrulama karesi için kaydedilebilir
+  (iş öncesi karede 409); iş emrini **Tamamlandı** bırakır, `ongoing` iş emrini yeniden
   **Çalışma sürüyor** durumuna alır (`completed_at` temizlenir). Her karar
   `work_order_verifications` tablosuna (kare, Mapillary kimliği, çekim tarihi,
   mesafe, `captured_after_work`, karar, not, karar veren, tarih) ve

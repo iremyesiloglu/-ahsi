@@ -2297,27 +2297,39 @@ def test_citizen_report_work_order_verification_uses_report_photo_as_before(monk
     assert metadata[0]["query_latitude"] == 40.84
     assert metadata[0]["query_longitude"] == 31.16
 
+    with pytest.raises(HTTPException) as error:
+        backend_main.decide_work_order_verification(
+            order_id,
+            backend_main.WorkOrderVerificationRequest(verdict="resolved", note="Rampa yerinde, geçiş açık."),
+            user=user,
+        )
+    assert error.value.status_code == 409
+    assert "çalışma sonrasını göstermediği" in error.value.detail
+    still_completed = backend_main.work_order_by_id(order_id)
+    assert still_completed["status"] == "completed"
+    assert still_completed["verification"]["verdict"] == ""
     decided = backend_main.decide_work_order_verification(
         order_id,
-        backend_main.WorkOrderVerificationRequest(verdict="resolved", note="Rampa yerinde, geçiş açık."),
+        backend_main.WorkOrderVerificationRequest(verdict="ongoing", note="Rampa hâlâ yok."),
         user=user,
     )
-    assert decided["verdict"] == "resolved"
-    assert decided["status"] == "completed"
+    assert decided["verdict"] == "ongoing"
+    assert decided["status"] == "in_progress"
     order_row = backend_main.work_order_by_id(order_id)
-    assert order_row["status"] == "completed"
-    assert order_row["verification"]["verdict"] == "resolved"
-    assert order_row["verification"]["note"] == "Rampa yerinde, geçiş açık."
+    assert order_row["status"] == "in_progress"
+    assert order_row["completed_at"] is None
+    assert order_row["verification"]["verdict"] == "ongoing"
+    assert order_row["verification"]["note"] == "Rampa hâlâ yok."
     assert order_row["verification"]["decided_at"] == decided["updated_at"]
     with sqlite3.connect(database) as connection:
         events = connection.execute(
             "SELECT old_status, new_status, note FROM work_order_events WHERE work_order_id = ? ORDER BY id",
             (order_id,),
         ).fetchall()
-    assert events[-1] == ("completed", "completed", "Çözüm doğrulaması: sorun giderildi — Rampa yerinde, geçiş açık.")
+    assert events[-1] == ("completed", "in_progress", "Çözüm doğrulaması: sorun devam ediyor — Rampa hâlâ yok.")
     tracked = backend_main.track_citizen_report(public_report["tracking_code"])
     assert tracked["status"] == "work_order_created"
-    assert tracked["work_order_status"] == "completed"
+    assert tracked["work_order_status"] == "in_progress"
 
 
 def test_finding_work_order_solution_verification_prefers_after_work_photo(monkeypatch, tmp_path):
@@ -2435,32 +2447,17 @@ def test_finding_work_order_solution_verification_prefers_after_work_photo(monke
     assert metadata[0]["source"] == backend_main.VERIFICATION_SOURCE_LABEL
     assert metadata[0]["work_order_id"] == order_id
 
-    decided = backend_main.decide_work_order_verification(
-        order_id,
-        backend_main.WorkOrderVerificationRequest(verdict="resolved", note="Engel kaldırılmış."),
-        user=user,
-    )
-    assert decided["status"] == "completed"
-    row = backend_main.work_order_by_id(order_id)
-    assert row["status"] == "completed"
-    assert row["verification"]["verdict"] == "resolved"
-    csv_text = backend_main.export_work_orders_csv(status="completed", user=user).body.decode("utf-8-sig")
-    assert "Çözüm doğrulaması" in csv_text
-    assert "Sorun giderildi" in csv_text
-    with sqlite3.connect(database) as connection:
-        event_total = connection.execute(
-            "SELECT COUNT(*) FROM work_order_events WHERE work_order_id = ?",
-            (order_id,),
-        ).fetchone()[0]
-    assert event_total == 3
-
-    chart["items"] = build_items(include_after_work=True)
-    second = backend_main.start_work_order_verification(order_id, user=user)
-    assert second["mapillary_id"] == "781"
-    assert second["captured_after_work"] is True
-    assert second["image"] == "data/place_queries/images/place-781.jpg"
-    assert 68 < second["distance_m"] < 72
-    assert downloads[-1] == "https://example.test/thumb-781.jpg"
+    with pytest.raises(HTTPException) as error:
+        backend_main.decide_work_order_verification(
+            order_id,
+            backend_main.WorkOrderVerificationRequest(verdict="resolved", note="Engel kaldırılmış."),
+            user=user,
+        )
+    assert error.value.status_code == 409
+    assert "çalışma sonrasını göstermediği" in error.value.detail
+    blocked = backend_main.work_order_by_id(order_id)
+    assert blocked["status"] == "completed"
+    assert blocked["verification"]["verdict"] == ""
 
     reopened = backend_main.decide_work_order_verification(
         order_id,
@@ -2477,7 +2474,7 @@ def test_finding_work_order_solution_verification_prefers_after_work_photo(monke
             "SELECT old_status, new_status, note FROM work_order_events WHERE work_order_id = ? ORDER BY id",
             (order_id,),
         ).fetchall()
-    assert len(events) == 4
+    assert len(events) == 3
     assert events[-1] == ("completed", "in_progress", "Çözüm doğrulaması: sorun devam ediyor — Engel hâlâ duruyor.")
 
     with pytest.raises(HTTPException) as error:
@@ -2500,6 +2497,45 @@ def test_finding_work_order_solution_verification_prefers_after_work_photo(monke
         backend_main.decide_work_order_verification(
             order_id,
             backend_main.WorkOrderVerificationRequest(verdict="resolved"),
+            user=user,
+        )
+    assert error.value.status_code == 409
+    assert "zaten değerlendirildi" in error.value.detail
+
+    chart["items"] = build_items(include_after_work=True)
+    second = backend_main.start_work_order_verification(order_id, user=user)
+    assert second["mapillary_id"] == "781"
+    assert second["captured_after_work"] is True
+    assert second["image"] == "data/place_queries/images/place-781.jpg"
+    assert 68 < second["distance_m"] < 72
+    assert downloads[-1] == "https://example.test/thumb-781.jpg"
+
+    decided = backend_main.decide_work_order_verification(
+        order_id,
+        backend_main.WorkOrderVerificationRequest(verdict="resolved", note="Engel kaldırılmış."),
+        user=user,
+    )
+    assert decided["status"] == "completed"
+    row = backend_main.work_order_by_id(order_id)
+    assert row["status"] == "completed"
+    assert row["completed_at"] is not None
+    assert row["verification"]["verdict"] == "resolved"
+    assert row["verification"]["captured_after_work"] is True
+    csv_text = backend_main.export_work_orders_csv(status="completed", user=user).body.decode("utf-8-sig")
+    assert "Çözüm doğrulaması" in csv_text
+    assert "Sorun giderildi" in csv_text
+    with sqlite3.connect(database) as connection:
+        events = connection.execute(
+            "SELECT old_status, new_status, note FROM work_order_events WHERE work_order_id = ? ORDER BY id",
+            (order_id,),
+        ).fetchall()
+    assert len(events) == 5
+    assert events[-1] == ("completed", "completed", "Çözüm doğrulaması: sorun giderildi — Engel kaldırılmış.")
+
+    with pytest.raises(HTTPException) as error:
+        backend_main.decide_work_order_verification(
+            order_id,
+            backend_main.WorkOrderVerificationRequest(verdict="ongoing"),
             user=user,
         )
     assert error.value.status_code == 409
