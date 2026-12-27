@@ -299,7 +299,8 @@ textarea { resize: vertical; }
 }
 #appMain:not([data-view="map"]) .view-map,
 #appMain:not([data-view="findings"]) .view-findings,
-#appMain:not([data-view="orders"]) .view-orders { display: none; }
+#appMain:not([data-view="orders"]) .view-orders,
+#appMain:not([data-view="reports"]) .view-reports { display: none; }
 #reviewSection:not([hidden]) ~ #gallerySection { display: none; }
 .gallery-tools, .frame-details { margin: 0 0 14px; }
 .gallery-tools summary, .frame-details summary {
@@ -851,20 +852,6 @@ textarea { resize: vertical; }
 .empty-report .primary-button { margin-top: 4px; }
 
 /* Vatandaş bildirimleri */
-.citizen-details {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-.citizen-details summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.citizen-details-body { margin-top: 12px; }
-.citizen-details-body > .panel-heading { align-items: center; }
 .citizen-report-content {
   display: grid;
   grid-template-columns: 120px minmax(0, 1fr);
@@ -1238,4 +1225,8 @@ body:has(dialog[open]) { overflow: hidden; }
   .viewer-bar { gap: 8px; padding: 8px 10px; }
   .viewer-tools { order: 1; flex-wrap: wrap; justify-content: center; width: 100%; }
   .viewer-bar button { padding: 6px 11px; font-size: 14px; }
+}
+
+@media (max-width: 480px) {
+  .view-tabs { display: grid; grid-template-columns: 1fr 1fr; }
 }

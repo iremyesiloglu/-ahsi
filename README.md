@@ -144,11 +144,11 @@ venv\Scripts\python.exe -m pip install -r requirements.txt
 venv\Scripts\python.exe -m uvicorn backend.main:app --host 0.0.0.0 --port 8502
 ```
 
-Arayüz: `http://localhost:8502` — giriş ekranı, üç sekmeli belediye paneli
-(**Harita / Bulgular / İş emirleri**) ve ayrı bir vatandaş bildirim formu
+Arayüz: `http://localhost:8502` — giriş ekranı, dört sekmeli belediye paneli
+(**Harita / Bulgular / İş emirleri / Bildirimler**) ve ayrı bir vatandaş bildirim formu
 (`/citizen-report.html`). Sekmelerdeki sayılar `GET /api/overview` adresinden
-gelir: **Bulgular** bekleyen bulguları, **İş emirleri** açık iş emirleriyle yeni
-vatandaş bildirimlerinin toplamını gösterir.
+gelir: **Bulgular** bekleyen bulguları, **İş emirleri** açık iş emirlerini,
+**Bildirimler** yeni vatandaş bildirimlerini gösterir.
 
 ### Senaryo
 
@@ -236,7 +236,7 @@ vatandaş bildirimlerinin toplamını gösterir.
    Doğrulama karesi iş emrinin tamamlanmasından önce çekilmişse **Sorun giderildi**
    seçilemez (sunucu 409 döner); yalnızca **Sorun devam ediyor** kaydedilebilir.
    Model bulgusu iş emirlerindeki **Kareyi incele** düğmesi ilgili kareyi açar.
-   **Vatandaş bildirimleri** bölümü açılır paneldedir: yeni bildirim
+   **Bildirimler** sekmesi vatandaş bildirimlerini durumlarına göre listeler: yeni bildirim
    **İncelemeye al** veya **Uygun değil** yapılır; incelemedeki bildirim için
    **İş emri oluştur** formu açılır. Her bildirim kartında vatandaşa verilen takip
    kodu görünür.
@@ -324,8 +324,8 @@ durumu **Çalışma sürüyor** ve **Tamamlandı** yap → **İş emirlerini CSV
 - Fotoğraf 5 MB ile sınırlıdır, sunucuda JPEG'e dönüştürülür ve kamera metadata'sı
   yeniden kaydedilmez. Konum ve fotoğraf belediye kullanıcılarına özeldir; anonim
   form iletişim bilgisi toplamaz.
-- Belediye panelinde vatandaş bildirimleri İş emirleri sekmesindeki **Vatandaş bildirimleri**
-  bölümünde ve haritada mavi noktalarla görünür; mavi noktaya tıklanınca ilgili kart
+- Belediye panelinde vatandaş bildirimleri kendi **Bildirimler** sekmesinde
+  (Tümü / Yeni / İncelemede / İş emri oluşturuldu / Uygun bulunmadı süzgeçleriyle) ve haritada mavi noktalarla görünür; mavi noktaya tıklanınca ilgili kart
   açılır. Yeni bildirim için **İncelemeye al** veya **Uygun değil** seçilir; uygun
   bulunmayan bildirim **Yeniden incelemeye al** ile geri alınabilir.
 - İş emri oluşturma formu yalnızca **İncelemede** durumundaki bildirim kartında

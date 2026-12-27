@@ -127,6 +127,7 @@ const state = {
   workOrders: [],
   orderFilter: "all",
   citizenReports: [],
+  reportFilter: "all",
   analyzing: false,
   frameAnalyzing: null,
   ignoreMarkerUntil: 0,
@@ -302,6 +303,7 @@ function showLogin(message = "") {
   state.reviewBusy = false;
   state.workOrders = [];
   state.citizenReports = [];
+  state.reportFilter = "all";
   state.queueFilter = "queue";
   state.orderFilter = "all";
   state.analyzing = false;
@@ -371,9 +373,10 @@ function renderOverview() {
   );
   setBadge(
     "#ordersBadge",
-    orders.open + reports.new,
-    `${orders.open} açık iş emri${orders.overdue ? ` (${orders.overdue} gecikmiş)` : ""} · ${reports.new} yeni vatandaş bildirimi`,
+    orders.open,
+    `${orders.open} açık iş emri${orders.overdue ? ` (${orders.overdue} gecikmiş)` : ""}`,
   );
+  setBadge("#reportsBadge", reports.new, `${reports.new} yeni vatandaş bildirimi`);
 }
 
 async function startSession(user) {
@@ -2010,9 +2013,25 @@ async function loadCitizenReports() {
 }
 
 function renderCitizenReports() {
-  const reports = state.citizenReports;
-  $("#citizenReportCount").textContent = reports.length;
+  const filter = state.reportFilter;
+  for (const button of $$("#citizenReportTabs [data-report-filter]")) {
+    const value = button.dataset.reportFilter;
+    const count = value === "all"
+      ? state.citizenReports.length
+      : state.citizenReports.filter((report) => report.status === value).length;
+    const label = value === "all" ? "Tümü" : citizenReportStatusLabels[value];
+    button.textContent = `${label} (${count})`;
+    button.classList.toggle("active", value === filter);
+    button.setAttribute("aria-pressed", String(value === filter));
+  }
+  const reports = filter === "all"
+    ? state.citizenReports
+    : state.citizenReports.filter((report) => report.status === filter);
   const list = $("#citizenReportList");
+  if (state.citizenReports.length && !reports.length) {
+    list.innerHTML = `<p class="empty-report">“${escapeHtml(citizenReportStatusLabels[filter])}” durumunda bildirim yok.</p>`;
+    return;
+  }
   if (!reports.length) {
     list.innerHTML =
       '<p class="empty-report">Henüz vatandaş bildirimi yok. Vatandaşların gönderdiği bildirimler burada incelemeye hazır bekler.</p>';
@@ -2110,8 +2129,11 @@ async function updateCitizenReport(reportId, status) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
     });
+    // Süzgeç açıksa kart gözden kaybolmasın: bildirimin yeni durumuna geç.
+    if (state.reportFilter !== "all") state.reportFilter = status;
     await loadCitizenReports();
     await loadGeoPoints();
+    void loadOverview();
     showNotice(status === "rejected" ? "Bildirim uygun bulunmadı olarak işaretlendi." : "Bildirim incelemeye alındı.");
   } catch (error) {
     showNotice(`Bildirim güncellenemedi. ${error.message}`);
@@ -2121,6 +2143,7 @@ async function updateCitizenReport(reportId, status) {
 async function openCitizenReport(reportId) {
   let card = document.getElementById(`citizen-report-${reportId}`);
   if (!card) {
+    state.reportFilter = "all";
     try {
       await loadCitizenReports();
     } catch (error) {
@@ -2133,8 +2156,7 @@ async function openCitizenReport(reportId) {
     showNotice("Vatandaş bildirimi bulunamadı.");
     return;
   }
-  showView("orders");
-  $("#citizenDetails").open = true;
+  showView("reports");
   card.scrollIntoView({ behavior: "auto", block: "center" });
   card.classList.add("highlight");
   window.setTimeout(() => card.classList.remove("highlight"), 2200);
@@ -2716,6 +2738,12 @@ document.querySelector(".view-tabs").addEventListener("click", (event) => {
   if (!button) return;
   showView(button.dataset.viewTab);
   window.scrollTo({ top: 0, behavior: "auto" });
+  // Sayfa açıkken gelen yeni bildirimler de görünsün.
+  if (button.dataset.viewTab === "reports") {
+    loadCitizenReports()
+      .then(loadOverview)
+      .catch((error) => showNotice(`Vatandaş bildirimleri yüklenemedi. ${error.message}`));
+  }
 });
 
 $("#toggleBoxes").addEventListener("click", () => {
@@ -2949,6 +2977,13 @@ $("#workOrderList").addEventListener("submit", async (event) => {
   }
 });
 
+$("#citizenReportTabs").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-report-filter]");
+  if (!button) return;
+  state.reportFilter = button.dataset.reportFilter;
+  renderCitizenReports();
+});
+
 $("#citizenReportList").addEventListener("click", (event) => {
   const button = event.target.closest("[data-report-action]");
   if (!button || !canManage()) return;
@@ -2977,6 +3012,7 @@ $("#citizenReportList").addEventListener("submit", async (event) => {
     await loadWorkOrders();
     await loadCitizenReports();
     await loadGeoPoints();
+    void loadOverview();
     const created = state.workOrders.find((item) => item.id === order.id);
     showNotice(`İş emri oluşturuldu: ${created?.title ?? "Vatandaş bildirimi"} · ${created?.department ?? ""}.`);
     focusOrder(order.id);
