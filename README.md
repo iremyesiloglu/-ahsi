@@ -233,7 +233,11 @@ güncellemesinden sonra yenilenir.
    kalın çizilir) ve sağda karar paneli görünür. Görselin üstündeki araç çubuğuyla
    **%100–%300** arasında %25 adımlarla yakınlaştırılır (**− / + / Sığdır**;
    yakınlaştırınca görsel kendi alanında kaydırılır), **Kutuları gizle/göster**
-   düğmesi tespit kutularını kapatıp açar. Görselin altındaki bilgi kartları
+   düğmesi tespit kutularını kapatıp açar. Görsele basınca veya **Tam ekran aç**
+   düğmesiyle kare tüm ekranda açılır; sürükleyerek gezilir, fare tekerleği, iki
+   parmak veya çift tıklamayla **%800**'e kadar yakınlaştırılır, **Kapat** veya
+   **Esc** ile çıkılır. Bulgu, iş emri doğrulama, konum sorgusu ve vatandaş
+   bildirimi fotoğrafları da aynı şekilde açılır. Görselin altındaki bilgi kartları
    **İlçe**, **Konum türü**, **Koordinat**, **Çekim tarihi**, **Kaynak** ve
    **Durum** alanlarını gösterir; yükleme sırasında **Görsel yükleniyor…** yazar.
    Aynı karede birden fazla sorun bulgusu varsa paneldeki çiplerle aralarında

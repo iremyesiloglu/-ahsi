@@ -241,6 +241,7 @@ function formatDueDate(value) {
 /* Oturum */
 
 function showLogin(message = "") {
+  closeViewer();
   state.user = null;
   state.selectedDistrict = "";
   state.selectedCategory = "";
@@ -301,6 +302,11 @@ function showLogin(message = "") {
   $("#appMain").hidden = true;
   $("#loginScreen").hidden = false;
   $("#loginError").textContent = message;
+}
+
+function photoButton(src, title, imageHtml, image = "") {
+  const label = title ? `${title}: fotoğrafı büyüt` : "Fotoğrafı büyüt";
+  return `<button type="button" class="photo-button" data-viewer-src="${escapeHtml(src)}" data-viewer-title="${escapeHtml(title)}" data-viewer-image="${escapeHtml(image)}" aria-label="${escapeHtml(label)}">${imageHtml}</button>`;
 }
 
 /* Durum özeti */
@@ -1083,7 +1089,7 @@ function renderFindingCard(item) {
   const active = item.id === state.selectedFindingId ? " active" : "";
   return `
     <article class="finding-card state-${item.queueState}${active}" data-finding-card="${escapeHtml(item.id)}">
-      <img src="/${escapeHtml(item.image)}" alt="" loading="lazy">
+      ${photoButton(`/${item.image}`, classLabels[item.class_name] ?? item.class_name, `<img src="/${escapeHtml(item.image)}" alt="" loading="lazy">`, item.image)}
       <div>
         <div class="card-heading">
           <strong>${escapeHtml(classLabels[item.class_name] ?? item.class_name)}</strong>
@@ -1284,15 +1290,21 @@ function drawBoxes(detections) {
   const context = canvas.getContext("2d");
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, rect.width, rect.height);
-  const scaleX = rect.width / image.naturalWidth;
-  const scaleY = rect.height / image.naturalHeight;
+  paintBoxes(context, detections, {
+    x: 0,
+    y: 0,
+    scaleX: rect.width / image.naturalWidth,
+    scaleY: rect.height / image.naturalHeight,
+  });
+}
 
+function paintBoxes(context, detections, view) {
   for (const detection of detections) {
     const [x1, y1, x2, y2] = detection.bbox;
-    const sx1 = x1 * scaleX;
-    const sy1 = y1 * scaleY;
-    const sx2 = x2 * scaleX;
-    const sy2 = y2 * scaleY;
+    const sx1 = view.x + x1 * view.scaleX;
+    const sy1 = view.y + y1 * view.scaleY;
+    const sx2 = view.x + x2 * view.scaleX;
+    const sy2 = view.y + y2 * view.scaleY;
     const color = colors[detection.class_name] ?? "#344852";
     context.strokeStyle = color;
     context.lineWidth = detection.id === state.selectedFindingId ? 4 : 2;
@@ -1300,7 +1312,7 @@ function drawBoxes(detections) {
     context.font = "12px Segoe UI";
     const label = `${classLabels[detection.class_name] ?? detection.class_name} · ${impactLabels[detection.accessibility_impact] ?? detection.accessibility_impact} · %${Math.round(Number(detection.confidence) * 100)}`;
     const labelWidth = context.measureText(label).width + 10;
-    const labelY = Math.max(0, sy1 - 22);
+    const labelY = Math.max(view.y, sy1 - 22);
     context.fillStyle = color;
     context.fillRect(sx1, labelY, labelWidth, 22);
     context.fillStyle = "#ffffff";
@@ -1336,6 +1348,141 @@ function resetImageZoom() {
   state.imageZoom = ZOOM_MIN;
   applyImageZoom();
   requestAnimationFrame(redrawReviewBoxes);
+}
+
+/* Tam ekran görsel görüntüleyici */
+
+const VIEWER_MAX_ZOOM = 8;
+const VIEWER_DOUBLE_ZOOM = 2.5;
+const VIEWER_PAN_STEP = 80;
+const viewer = {
+  zoom: 1,
+  x: 0,
+  y: 0,
+  fit: 1,
+  detections: [],
+  pointers: new Map(),
+};
+
+function viewerIsOpen() {
+  return $("#imageViewer").open;
+}
+
+function openViewer(src, { title = "", detections = [] } = {}) {
+  const image = $("#viewerImage");
+  viewer.detections = detections;
+  viewer.pointers.clear();
+  $("#viewerTitle").textContent = title;
+  image.alt = title || "Büyütülmüş fotoğraf";
+  image.style.visibility = "hidden";
+  $("#viewerStatus").textContent = "Görsel yükleniyor…";
+  $("#viewerBoxes").hidden = !detections.length;
+  image.onload = () => {
+    $("#viewerStatus").textContent = "";
+    image.style.visibility = "visible";
+    fitViewer();
+  };
+  image.onerror = () => { $("#viewerStatus").textContent = "Görsel yüklenemedi."; };
+  if (!viewerIsOpen()) $("#imageViewer").showModal();
+  document.body.classList.add("viewer-open");
+  image.src = src;
+  fitViewer();
+}
+
+function closeViewer() {
+  if (viewerIsOpen()) $("#imageViewer").close();
+}
+
+function fitViewer() {
+  viewer.zoom = 1;
+  viewer.x = 0;
+  viewer.y = 0;
+  updateViewer();
+}
+
+function updateViewer() {
+  const stage = $("#viewerStage");
+  const image = $("#viewerImage");
+  const width = stage.clientWidth;
+  const height = stage.clientHeight;
+  const canvas = $("#viewerCanvas");
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const ready = image.complete && image.naturalWidth > 0;
+  if (ready && width && height) {
+    viewer.fit = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+    const scale = viewer.fit * viewer.zoom;
+    const imageWidth = image.naturalWidth * scale;
+    const imageHeight = image.naturalHeight * scale;
+    // Görsel alandan büyükse kenarları aşmasın, küçükse ortada kalsın.
+    const clamp = (value, size, area) => (
+      size <= area ? (area - size) / 2 : Math.min(0, Math.max(area - size, value))
+    );
+    viewer.x = clamp(viewer.x, imageWidth, width);
+    viewer.y = clamp(viewer.y, imageHeight, height);
+    image.style.width = `${image.naturalWidth}px`;
+    image.style.height = `${image.naturalHeight}px`;
+    image.style.transform = `translate(${viewer.x}px, ${viewer.y}px) scale(${scale})`;
+    if (state.boxesVisible && viewer.detections.length) {
+      const context = canvas.getContext("2d");
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      paintBoxes(context, viewer.detections, { x: viewer.x, y: viewer.y, scaleX: scale, scaleY: scale });
+    }
+  }
+  stage.classList.toggle("can-pan", viewer.zoom > 1);
+  $("#viewerZoomLabel").textContent = `%${Math.round(viewer.zoom * 100)}`;
+  $("#viewerZoomOut").disabled = !ready || viewer.zoom <= 1;
+  $("#viewerZoomIn").disabled = !ready || viewer.zoom >= VIEWER_MAX_ZOOM;
+  $("#viewerBoxes").textContent = state.boxesVisible ? "Kutuları gizle" : "Kutuları göster";
+}
+
+function viewerPoint(event) {
+  const rect = $("#viewerStage").getBoundingClientRect();
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
+
+function zoomViewer(factor, point = null) {
+  const stage = $("#viewerStage");
+  const anchor = point ?? { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+  const next = Math.min(VIEWER_MAX_ZOOM, Math.max(1, viewer.zoom * factor));
+  const applied = next / viewer.zoom;
+  viewer.x = anchor.x - (anchor.x - viewer.x) * applied;
+  viewer.y = anchor.y - (anchor.y - viewer.y) * applied;
+  viewer.zoom = next;
+  updateViewer();
+}
+
+function panViewer(deltaX, deltaY) {
+  viewer.x += deltaX;
+  viewer.y += deltaY;
+  updateViewer();
+}
+
+function openReviewViewer() {
+  const record = getReviewRecord();
+  if (!record) return;
+  openViewer(`/${record.image}`, {
+    title: (record.image || "").split("/").pop(),
+    detections: record.detections,
+  });
+}
+
+function handleViewerKey(event) {
+  const actions = {
+    "+": () => zoomViewer(1.4),
+    "=": () => zoomViewer(1.4),
+    "-": () => zoomViewer(1 / 1.4),
+    "0": fitViewer,
+    ArrowLeft: () => panViewer(VIEWER_PAN_STEP, 0),
+    ArrowRight: () => panViewer(-VIEWER_PAN_STEP, 0),
+    ArrowUp: () => panViewer(0, VIEWER_PAN_STEP),
+    ArrowDown: () => panViewer(0, -VIEWER_PAN_STEP),
+  };
+  const action = actions[event.key];
+  if (!action) return;
+  event.preventDefault();
+  action();
 }
 
 function renderFrameMeta(record) {
@@ -1654,9 +1801,18 @@ function renderVerificationCompare(order, verification) {
   const beforeDate = formatCaptureDate(before.captured_at);
   const beforeMedia = beforeIsReport
     ? (before.photo_available && before.report_id
-        ? `<img src="/api/citizen-reports/${encodeURIComponent(before.report_id)}/photo" alt="Önce: vatandaşın gönderdiği sorun fotoğrafı">`
+        ? photoButton(
+            `/api/citizen-reports/${encodeURIComponent(before.report_id)}/photo`,
+            beforeCaption,
+            `<img src="/api/citizen-reports/${encodeURIComponent(before.report_id)}/photo" alt="Önce: vatandaşın gönderdiği sorun fotoğrafı">`,
+          )
         : '<div class="expired-report-photo">Vatandaş fotoğrafının saklama süresi dolmuş.</div>')
-    : `<img src="/api/thumbnail?image=${encodeURIComponent(before.image || "")}&w=640" alt="Önce: iş emrinin ilk karesi">`;
+    : photoButton(
+        `/${before.image || ""}`,
+        beforeCaption,
+        `<img src="/api/thumbnail?image=${encodeURIComponent(before.image || "")}&w=640" alt="Önce: iş emrinin ilk karesi">`,
+        before.image || "",
+      );
   const afterDate = formatCaptureDate(verification.captured_at);
   const completedDate = formatEpochSeconds(order.completed_at);
   const targetYear = Number(verification.target_capture_year) || 2026;
@@ -1676,7 +1832,7 @@ function renderVerificationCompare(order, verification) {
         <figcaption>${beforeCaption}${beforeDate ? ` · ${escapeHtml(beforeDate)}` : ""}</figcaption>
       </figure>
       <figure class="verification-figure">
-        <img src="/api/thumbnail?image=${encodeURIComponent(verification.image)}&w=640" alt="Sonra: doğrulama için getirilen Mapillary karesi">
+        ${photoButton(`/${verification.image}`, "Sonra · Doğrulama karesi", `<img src="/api/thumbnail?image=${encodeURIComponent(verification.image)}&w=640" alt="Sonra: doğrulama için getirilen Mapillary karesi">`, verification.image)}
         <figcaption>Sonra · Doğrulama karesi${afterDate ? ` · ${escapeHtml(afterDate)}` : ""}</figcaption>
       </figure>
     </div>
@@ -2014,7 +2170,11 @@ function renderCitizenReports() {
       ? `<p class="order-source">İş emri: ${escapeHtml(report.work_order_title ?? "")} · ${escapeHtml(report.work_order_department ?? "")} · ${escapeHtml(workOrderStatusLabels[report.work_order_status] ?? report.work_order_status ?? "")}</p>`
       : "";
     const photo = report.photo_available
-      ? `<img src="/api/citizen-reports/${encodeURIComponent(report.id)}/photo" alt="Vatandaşın eklediği sorun fotoğrafı">`
+      ? photoButton(
+          `/api/citizen-reports/${encodeURIComponent(report.id)}/photo`,
+          `Vatandaş bildirimi · ${citizenCategoryLabels[report.category] ?? report.category}`,
+          `<img src="/api/citizen-reports/${encodeURIComponent(report.id)}/photo" alt="Vatandaşın eklediği sorun fotoğrafı">`,
+        )
       : '<div class="expired-report-photo">Fotoğrafın saklama süresi dolmuş.</div>';
     const trackingLine = report.tracking_code
       ? `<p class="tracking-line">Takip kodu: <strong>${escapeHtml(formatTrackingCode(report.tracking_code))}</strong></p>`
@@ -2404,7 +2564,7 @@ function renderPlaceQueryPanel() {
     photoHtml = `
       <article class="place-photo-card">
         <div class="place-photo-media">
-          <img src="/api/thumbnail?image=${encodeURIComponent(photo.image)}&w=720" alt="${escapeHtml(query.name)} yakınında Mapillary sokak fotoğrafı" loading="lazy" decoding="async">
+          ${photoButton(`/${photo.image}`, query.name, `<img src="/api/thumbnail?image=${encodeURIComponent(photo.image)}&w=720" alt="${escapeHtml(query.name)} yakınında Mapillary sokak fotoğrafı" loading="lazy" decoding="async">`, photo.image)}
         </div>
         <div class="place-photo-info">
           <span class="place-photo-badge ${added ? "added" : "existing"}">${escapeHtml(badgeLabel)}</span>
@@ -2434,7 +2594,7 @@ function renderPlaceQueryPanel() {
               : `${point.pending_problem_count ?? 0} incelenecek · ${point.approved_problem_count ?? 0} onaylı`;
             return `
               <div class="place-nearby-item">
-                <img src="/api/thumbnail?image=${encodeURIComponent(point.image)}&w=320" alt="" loading="lazy" decoding="async">
+                ${photoButton(`/${point.image}`, point.district || "Düzce", `<img src="/api/thumbnail?image=${encodeURIComponent(point.image)}&w=320" alt="" loading="lazy" decoding="async">`, point.image)}
                 <div>
                   <strong>${escapeHtml(point.district || "Düzce")}</strong>
                   <span>${formatDistance(point.distance)} uzakta · ${escapeHtml(status)}</span>
@@ -2690,6 +2850,77 @@ $("#toggleBoxes").addEventListener("click", () => {
   renderReview();
 });
 
+$("#openViewer").addEventListener("click", openReviewViewer);
+$("#streetImage").addEventListener("click", openReviewViewer);
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-viewer-src]");
+  if (!button) return;
+  const image = button.dataset.viewerImage;
+  const record = image
+    ? state.records.find((item) => item.image === image)
+      ?? (state.openRecord?.image === image ? state.openRecord : null)
+    : null;
+  openViewer(button.dataset.viewerSrc, {
+    title: button.dataset.viewerTitle,
+    detections: record?.detections ?? [],
+  });
+});
+$("#viewerClose").addEventListener("click", closeViewer);
+$("#viewerZoomIn").addEventListener("click", () => zoomViewer(1.4));
+$("#viewerZoomOut").addEventListener("click", () => zoomViewer(1 / 1.4));
+$("#viewerFit").addEventListener("click", fitViewer);
+$("#viewerBoxes").addEventListener("click", () => {
+  state.boxesVisible = !state.boxesVisible;
+  updateViewer();
+  renderReview();
+});
+$("#imageViewer").addEventListener("close", () => {
+  viewer.pointers.clear();
+  $("#viewerStage").classList.remove("dragging");
+  document.body.classList.remove("viewer-open");
+});
+$("#viewerStage").addEventListener("wheel", (event) => {
+  event.preventDefault();
+  const pixels = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+  const limited = Math.min(150, Math.max(-150, pixels));
+  zoomViewer(Math.exp(-limited * (event.ctrlKey ? 0.01 : 0.002)), viewerPoint(event));
+}, { passive: false });
+$("#viewerStage").addEventListener("dblclick", (event) => {
+  if (viewer.zoom > 1) fitViewer();
+  else zoomViewer(VIEWER_DOUBLE_ZOOM, viewerPoint(event));
+});
+$("#viewerStage").addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  event.currentTarget.setPointerCapture(event.pointerId);
+  viewer.pointers.set(event.pointerId, viewerPoint(event));
+  event.currentTarget.classList.add("dragging");
+});
+$("#viewerStage").addEventListener("pointermove", (event) => {
+  const previous = viewer.pointers.get(event.pointerId);
+  if (!previous) return;
+  const current = viewerPoint(event);
+  const other = [...viewer.pointers].find(([id]) => id !== event.pointerId)?.[1];
+  viewer.pointers.set(event.pointerId, current);
+  if (!other) {
+    panViewer(current.x - previous.x, current.y - previous.y);
+    return;
+  }
+  // İki parmak: orta nokta kaydırır, parmak arası mesafe yakınlaştırır.
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  viewer.x += (current.x - previous.x) / 2;
+  viewer.y += (current.y - previous.y) / 2;
+  zoomViewer(
+    distance(current, other) / Math.max(1, distance(previous, other)),
+    { x: (current.x + other.x) / 2, y: (current.y + other.y) / 2 },
+  );
+});
+for (const type of ["pointerup", "pointercancel"]) {
+  $("#viewerStage").addEventListener(type, (event) => {
+    viewer.pointers.delete(event.pointerId);
+    if (!viewer.pointers.size) event.currentTarget.classList.remove("dragging");
+  });
+}
+
 $("#priorityQueueTabs").addEventListener("click", (event) => {
   const button = event.target.closest("[data-finding-filter]");
   if (!button) return;
@@ -2885,6 +3116,10 @@ $("#citizenReportList").addEventListener("submit", async (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if (viewerIsOpen()) {
+    handleViewerKey(event);
+    return;
+  }
   if (["INPUT", "SELECT", "TEXTAREA"].includes(event.target?.tagName)) return;
   if (event.key === "Escape" && state.drawing) {
     cancelDraw();
@@ -2898,6 +3133,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("resize", () => {
+  if (viewerIsOpen()) updateViewer();
   const record = getReviewRecord();
   if (record) drawBoxes(state.boxesVisible ? record.detections : []);
 });

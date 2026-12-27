@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Düzce Erişilebilirlik İnceleme</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/styles.css?v=20261227-14">
+  <link rel="stylesheet" href="/styles.css?v=20261227-15">
 </head>
 <body>
   <section id="loginScreen" class="auth-screen">
@@ -84,6 +84,8 @@
           <button id="clearMapRegion" class="button-secondary" type="button" hidden>Seçimi temizle</button>
         </div>
       </div>
+      <div class="map-layout">
+      <div class="map-controls">
       <div class="selection-bar" role="group" aria-label="İlçe ve konum türü seçimi">
         <div class="selection-field">
           <label for="districtSelect">İlçe</label>
@@ -125,6 +127,13 @@
       </div>
       <p class="report-description">Üstten ilçe ve konum türü seçin, isterseniz “Haritadan alan seç” ile bir dikdörtgen çizin; ardından seçimdeki analiz edilmemiş kareleri modelle tarayın. Model güven eşiği sabittir: 0,10.</p>
       <p id="mapStatus" class="report-description" role="status">Harita yükleniyor…</p>
+      <p id="selectedAreaSummary" class="area-summary" role="status">Henüz seçim yok. Üstten ilçe ve konum türü seçin veya “Haritadan alan seç” ile dikdörtgen çizin.</p>
+      <div class="map-result-row">
+        <p id="mapResult" class="report-description" role="status" aria-live="polite"></p>
+        <button id="downloadAreaSummary" class="button-secondary" type="button" hidden>Tarama özetini CSV indir</button>
+      </div>
+      </div>
+      <div class="map-view">
       <div id="routeMap" role="application" aria-label="Düzce ili erişilebilirlik haritası"></div>
       <p class="map-legend">
         <span><i class="legend-dot high"></i> Onaylı sorun</span>
@@ -134,10 +143,7 @@
         <span><i class="legend-dot citizen"></i> Vatandaş bildirimi</span>
       </p>
       <p class="map-attribution"><a href="https://www.mapillary.com/">Görsel katkısı © Mapillary</a>; harita © OpenStreetMap contributors.</p>
-      <p id="selectedAreaSummary" class="area-summary" role="status">Henüz seçim yok. Üstten ilçe ve konum türü seçin veya “Haritadan alan seç” ile dikdörtgen çizin.</p>
-      <div class="map-result-row">
-        <p id="mapResult" class="report-description" role="status" aria-live="polite"></p>
-        <button id="downloadAreaSummary" class="button-secondary" type="button" hidden>Tarama özetini CSV indir</button>
+      </div>
       </div>
     </section>
 
@@ -225,6 +231,7 @@
             <button id="zoomReset" class="tool-button" type="button">Sığdır</button>
             <span class="toolbar-divider" aria-hidden="true"></span>
             <button id="toggleBoxes" class="tool-button" type="button" aria-pressed="true">Kutuları gizle</button>
+            <button id="openViewer" class="tool-button tool-button-strong" type="button">Tam ekran aç</button>
           </div>
           <div id="canvasWrap" class="canvas-wrap">
             <div class="image-stage">
@@ -355,7 +362,27 @@
     </section>
   </main>
 
+  <dialog id="imageViewer" class="image-viewer" aria-labelledby="viewerTitle">
+    <div class="viewer-bar">
+      <strong id="viewerTitle" class="viewer-title"></strong>
+      <div class="viewer-tools" role="group" aria-label="Görsel araçları">
+        <button id="viewerZoomOut" type="button" aria-label="Uzaklaştır">−</button>
+        <span id="viewerZoomLabel" class="viewer-zoom">%100</span>
+        <button id="viewerZoomIn" type="button" aria-label="Yakınlaştır">+</button>
+        <button id="viewerFit" type="button">Sığdır</button>
+        <button id="viewerBoxes" type="button">Kutuları gizle</button>
+      </div>
+      <button id="viewerClose" class="viewer-close" type="button" autofocus>✕ Kapat</button>
+    </div>
+    <div id="viewerStage" class="viewer-stage">
+      <img id="viewerImage" alt="" draggable="false">
+      <canvas id="viewerCanvas" aria-hidden="true"></canvas>
+      <p id="viewerStatus" class="viewer-status" role="status"></p>
+    </div>
+    <p class="viewer-hint">Sürükleyerek gezin · tekerlek veya iki parmakla yakınlaştırın · çift tıklayınca büyür</p>
+  </dialog>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/app.js?v=20261227-14"></script>
+  <script src="/app.js?v=20261227-15"></script>
 </body>
 </html>
