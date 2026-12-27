@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Erişilebilirlik sorunu bildir</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=20261227-14">
 </head>
 <body class="citizen-page">
   <main class="citizen-shell">
@@ -30,6 +30,7 @@
       </div>
       <p id="reportLocationStatus" class="report-description" role="status">Haritada sorunun olduğu noktaya tıklayın veya konum izni verin.</p>
       <div id="reportMap" role="application" aria-label="Düzce ilinde sorun konumunu seçmek için harita"></div>
+      <div id="reportNearbyWarning" class="nearby-warning" role="status" aria-live="polite" hidden></div>
       <input id="reportLatitude" name="latitude" type="hidden" required>
       <input id="reportLongitude" name="longitude" type="hidden" required>
 
@@ -43,8 +44,23 @@
       <p id="citizenReportMessage" class="auth-message" role="status" aria-live="polite"></p>
       <p class="report-description">Fotoğraflar ve konumlar belediye inceleme ekibine iletilir. Bildirim göndererek fotoğrafın incelenmek üzere paylaşılmasını kabul etmiş olursunuz.</p>
     </form>
+
+    <section id="reportTracking" class="citizen-form panel tracking-panel" aria-labelledby="trackingTitle">
+      <span class="section-kicker">BİLDİRİM TAKİBİ</span>
+      <h2 id="trackingTitle">Bildirim durumunu sorgula</h2>
+      <p class="report-description">Bildirim gönderdiğinizde size kısa bir takip kodu verilir (ör. ABCD-EFGH). Kodla bildiriminizin hangi aşamada olduğunu görebilirsiniz: İncelemede, İş emri oluşturuldu veya Tamamlandı.</p>
+      <form id="trackingForm" class="tracking-form">
+        <label for="trackingCodeInput">Takip kodu</label>
+        <div class="tracking-form-row">
+          <input id="trackingCodeInput" name="tracking_code" type="text" placeholder="Örn. ABCD-EFGH" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+          <button id="trackingButton" class="primary-button" type="submit">Durumu sorgula</button>
+        </div>
+      </form>
+      <p id="trackingMessage" class="auth-message" role="status" aria-live="polite"></p>
+      <div id="trackingResult" class="tracking-result" hidden></div>
+    </section>
   </main>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/citizen-report.js"></script>
+  <script src="/citizen-report.js?v=20261227-14"></script>
 </body>
 </html>

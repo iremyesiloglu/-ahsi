@@ -1,11 +1,18 @@
 {
-  "precision": 0.0005470053991595031,
-  "recall": 0.03414351851851852,
-  "mAP@0.5": 0.00044712358627566344,
-  "mAP@0.5:0.95": 0.00019281253497194418,
+  "weights": "runs/train/accessibility_finetune/weights/best.pt",
+  "checkpoint": "trained on all 16 labelled Düzce frames with the CV recipe (deployed)",
+  "protocol": "4-fold cross-validation, pooled out-of-fold predictions on 16 labelled Düzce frames (predict pipeline, imgsz 640, conf 0.001; classes with ground truth averaged; 101-point AP)",
+  "data_dir": "data/heldout_eval",
+  "imgsz": 640,
+  "confidence_threshold": 0.1,
+  "precision": 0.19043374925727868,
+  "recall": 0.3161826599326599,
+  "mAP@0.5": 0.13542147756372264,
+  "mAP@0.5:0.95": 0.05386170075537432,
   "per_class": {
     "curb_ramp": {
       "class_id": 0,
+      "ground_truth_boxes": 3,
       "precision": 0.0,
       "recall": 0.0,
       "mAP@0.5": 0.0,
@@ -13,24 +20,107 @@
     },
     "missing_ramp": {
       "class_id": 1,
-      "precision": 0.0012360939431396785,
-      "recall": 0.0625,
-      "mAP@0.5": 0.0007438422132453201,
-      "mAP@0.5:0.95": 0.00014876844264906402
+      "ground_truth_boxes": 16,
+      "precision": 0.19607843137254902,
+      "recall": 0.625,
+      "mAP@0.5": 0.14701653137661785,
+      "mAP@0.5:0.95": 0.047700058446801606
     },
     "obstacle": {
       "class_id": 2,
-      "precision": 0.0009519276534983341,
-      "recall": 0.07407407407407407,
-      "mAP@0.5": 0.0010446521318573337,
-      "mAP@0.5:0.95": 0.0006224816972387129
+      "ground_truth_boxes": 27,
+      "precision": 0.1111111111111111,
+      "recall": 0.18518518518518517,
+      "mAP@0.5": 0.07618257472806124,
+      "mAP@0.5:0.95": 0.04538207514017344
     },
     "surface_problem": {
       "class_id": 3,
-      "precision": 0.0,
-      "recall": 0.0,
-      "mAP@0.5": 0.0,
-      "mAP@0.5:0.95": 0.0
+      "ground_truth_boxes": 11,
+      "precision": 0.45454545454545453,
+      "recall": 0.45454545454545453,
+      "mAP@0.5": 0.3184868041502114,
+      "mAP@0.5:0.95": 0.1223646694345222
     }
+  },
+  "predictions_at_threshold": {
+    "images": 16,
+    "total_boxes": 16,
+    "images_with_prediction": 10,
+    "true_positives_at_iou_0.5": 6,
+    "precision_at_iou_0.5": 0.375,
+    "recall_at_iou_0.5": 0.10526315789473684
+  },
+  "cv": {
+    "fold_count": 4,
+    "labelled_frames": 16,
+    "labelled_boxes": 57,
+    "negative_frames": 46,
+    "recipe": {
+      "base_weights": "runs/train/accessibility_combined/weights/best.pt",
+      "epochs": 25,
+      "batch": 8,
+      "imgsz": 640,
+      "freeze_backbone_layers": 10,
+      "optimizer": "AdamW",
+      "lr0": 0.001,
+      "positive_repeat": 4,
+      "negative_repeat": 1,
+      "seed": 42
+    },
+    "folds": [
+      {
+        "fold": 0,
+        "val_frames": [
+          "duzce_140578838105356",
+          "duzce_286252873201760",
+          "duzce_394305968436752",
+          "duzce_871399696749722"
+        ],
+        "precision": 0.5111111111111111,
+        "recall": 0.2611111111111111,
+        "mAP@0.5": 0.19771246459346262,
+        "mAP@0.5:0.95": 0.08063935668872861
+      },
+      {
+        "fold": 1,
+        "val_frames": [
+          "duzce_182076123802379",
+          "duzce_318290229774138",
+          "duzce_473013353758631",
+          "duzce_910464366177954"
+        ],
+        "precision": 0.23333333333333334,
+        "recall": 0.41666666666666663,
+        "mAP@0.5": 0.192618848281887,
+        "mAP@0.5:0.95": 0.10258366393007118
+      },
+      {
+        "fold": 2,
+        "val_frames": [
+          "duzce_193701482625158",
+          "duzce_329870058544206",
+          "duzce_513833980068507",
+          "duzce_948086972620930"
+        ],
+        "precision": 0.625,
+        "recall": 0.21250000000000002,
+        "mAP@0.5": 0.21435365981099905,
+        "mAP@0.5:0.95": 0.10314300918992257
+      },
+      {
+        "fold": 3,
+        "val_frames": [
+          "duzce_234248071804815",
+          "duzce_3376884355747745",
+          "duzce_782177775823948",
+          "duzce_957938228113040"
+        ],
+        "precision": 0.4597134132017853,
+        "recall": 0.7777777777777777,
+        "mAP@0.5": 0.5120907439581174,
+        "mAP@0.5:0.95": 0.23161547808626337
+      }
+    ]
   }
 }

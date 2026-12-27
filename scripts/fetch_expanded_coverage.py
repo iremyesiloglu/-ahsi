@@ -10,6 +10,8 @@ import sqlite3
 import time
 import unicodedata
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
@@ -25,12 +27,36 @@ NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 MAPILLARY_IMAGES_URL = "https://graph.mapillary.com/images"
 TILE_SIZE_DEGREES = 0.08
-MAX_IMAGES_PER_TILE = 12
+MAPILLARY_RESULT_LIMIT = 2000
+RECENT_CAPTURE_CUTOFF = "2025-01-01"
+
+
+def capture_cutoff_ms(date_text):
+    moment = datetime.strptime(date_text, "%Y-%m-%d").replace(
+        tzinfo=timezone(timedelta(hours=3))
+    )
+    return int(moment.timestamp() * 1000)
+
+
+RECENT_CAPTURE_CUTOFF_MS = capture_cutoff_ms(RECENT_CAPTURE_CUTOFF)
+MAX_IMAGES_PER_LOCATION = 12
+MIN_FRAME_SPACING_METERS = 25.0
+SPACING_GRID_DEGREES = 0.0005
+DOWNLOAD_WORKERS = 6
 POI_SEARCH_RADIUS_METERS = 150
-MAX_PRIORITY_POIS_PER_DISTRICT = 400
+MAX_PRIORITY_POIS_PER_DISTRICT = 1200
 HOTSPOT_CELL_DEGREES = 0.005
 MIN_REPORTS_PER_HOTSPOT = 3
 AUTH_DB_PATH = PROJECT_ROOT / "results" / "accessibility_users.sqlite3"
+THERAPY_HEALTHCARE_VALUES = {
+    "physiotherapy",
+    "physiotherapist",
+    "occupational_therapist",
+    "speech_therapist",
+    "audiologist",
+    "prosthetics",
+    "orthotics",
+}
 PRIORITY_CATEGORIES = {
     "transit",
     "health",
@@ -38,6 +64,11 @@ PRIORITY_CATEGORIES = {
     "parks",
     "public_services",
     "accessible_facilities",
+    "crossings",
+    "schools",
+    "worship",
+    "shopping",
+    "sport",
     "report_hotspots",
 }
 DISABILITY_NAME_KEYWORDS = (
@@ -169,6 +200,7 @@ def classify_osm_location(tags):
     if (
         tags.get("amenity") in {"hospital", "clinic", "doctors", "dentist", "pharmacy"}
         or tags.get("healthcare") in {"hospital", "clinic", "doctor", "rehabilitation"}
+        or tags.get("healthcare") in THERAPY_HEALTHCARE_VALUES
     ):
         return "health"
     if (
@@ -186,8 +218,16 @@ def classify_osm_location(tags):
     ) or (
         tags.get("amenity") == "parking"
         and has_disabled_parking(tags)
+    ) or (
+        tags.get("leisure") == "sports_centre"
+        and tags.get("wheelchair") in {"yes", "designated"}
+    ) or (
+        tags.get("amenity") == "swimming_pool"
+        and tags.get("wheelchair") in {"yes", "designated"}
     ):
         return "accessible_facilities"
+    if tags.get("highway") == "crossing" or tags.get("footway") == "crossing":
+        return "crossings"
     if tags.get("leisure") == "park":
         return "parks"
     if (
@@ -202,6 +242,22 @@ def classify_osm_location(tags):
         }
     ):
         return "public_services"
+    if (
+        tags.get("amenity") == "place_of_worship"
+        or tags.get("building") == "mosque"
+    ):
+        return "worship"
+    if tags.get("amenity") in {"school", "kindergarten"}:
+        return "schools"
+    if (
+        tags.get("amenity") == "marketplace"
+        or tags.get("shop") in {"supermarket", "mall", "department_store"}
+    ):
+        return "shopping"
+    if tags.get("leisure") in {"sports_centre", "fitness_centre", "playground"}:
+        return "sport"
+    if has_disability_name(tags):
+        return "social"
     return None
 
 
@@ -215,14 +271,25 @@ def fetch_osm_access_points(session, geometry):
       nwr["public_transport"~"platform|station|stop_position"]({bbox});
       nwr["railway"~"station|halt"]({bbox});
       nwr["amenity"~"bus_station|hospital|clinic|doctors|dentist|pharmacy|townhall|community_centre|library|post_office|social_facility|university|college"]({bbox});
-      nwr["healthcare"~"hospital|clinic|doctor|rehabilitation"]({bbox});
+      nwr["healthcare"~"hospital|clinic|doctor|rehabilitation|physiotherapy|physiotherapist|occupational_therapist|speech_therapist|audiologist|prosthetics|orthotics"]({bbox});
+      nwr["amenity"="doctors"]["healthcare:speciality"~"rehabilitation|physiotherapy|orthopedics|neurology",i]({bbox});
       nwr["social_facility"]({bbox});
       nwr["office"="government"]({bbox});
       nwr["amenity"="toilets"]["wheelchair"~"yes|designated"]({bbox});
       nwr["amenity"="parking"]["wheelchair"~"yes|designated"]({bbox});
       nwr["amenity"="parking"]["capacity:disabled"]({bbox});
+      nwr["leisure"="sports_centre"]["wheelchair"~"yes|designated"]({bbox});
+      nwr["amenity"="swimming_pool"]["wheelchair"~"yes|designated"]({bbox});
       nwr["office"="association"]["name"~"engelli|engelsiz|rehabilitasyon|özel eğitim|otizm|işitme|görme",i]({bbox});
       nwr["amenity"="school"]["name"~"engelli|engelsiz|rehabilitasyon|özel eğitim|otizm|işitme|görme",i]({bbox});
+      nwr["amenity"~"school|kindergarten"]({bbox});
+      nwr["amenity"="place_of_worship"]({bbox});
+      nwr["building"="mosque"]({bbox});
+      nwr["amenity"="marketplace"]({bbox});
+      nwr["shop"~"supermarket|mall|department_store"]({bbox});
+      nwr["leisure"~"sports_centre|fitness_centre|playground"]({bbox});
+      nwr["highway"="crossing"]({bbox});
+      nwr["footway"="crossing"]({bbox});
       nwr["leisure"="park"]({bbox});
     );
     out center;
@@ -416,6 +483,68 @@ def download_thumbnail(url, image_path):
         temporary_path.unlink(missing_ok=True)
 
 
+def download_thumbnail_many(pairs):
+    pending = [
+        (url, path)
+        for url, path in pairs
+        if not (path.is_file() and path.stat().st_size)
+    ]
+    if not pending:
+        return
+
+    def download(pair):
+        url, path = pair
+        try:
+            download_thumbnail(url, path)
+        except Exception as error:  # noqa: BLE001 - tek karelik hata toplamayı durdurmaz
+            print(f"Download failed for {path.name}: {error}", flush=True)
+
+    if len(pending) == 1 or DOWNLOAD_WORKERS <= 1:
+        for pair in pending:
+            download(pair)
+        return
+    with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as executor:
+        list(executor.map(download, pending))
+
+
+def haversine_meters(latitude_a, longitude_a, latitude_b, longitude_b):
+    radius = 6_371_000.0
+    phi_a = math.radians(latitude_a)
+    phi_b = math.radians(latitude_b)
+    delta_phi = phi_b - phi_a
+    delta_lambda = math.radians(longitude_b - longitude_a)
+    value = (
+        math.sin(delta_phi / 2) ** 2
+        + math.cos(phi_a) * math.cos(phi_b) * math.sin(delta_lambda / 2) ** 2
+    )
+    return 2 * radius * math.asin(math.sqrt(value))
+
+
+def spacing_cell(longitude, latitude):
+    return (
+        math.floor(longitude / SPACING_GRID_DEGREES),
+        math.floor(latitude / SPACING_GRID_DEGREES),
+    )
+
+
+def add_spacing_point(spacing_cells, longitude, latitude):
+    spacing_cells.setdefault(spacing_cell(longitude, latitude), []).append((longitude, latitude))
+
+
+def is_spaced_enough(spacing_cells, longitude, latitude):
+    cell_x, cell_y = spacing_cell(longitude, latitude)
+    for offset_x in (-1, 0, 1):
+        for offset_y in (-1, 0, 1):
+            for other_longitude, other_latitude in spacing_cells.get(
+                (cell_x + offset_x, cell_y + offset_y), ()
+            ):
+                if haversine_meters(
+                    latitude, longitude, other_latitude, other_longitude
+                ) < MIN_FRAME_SPACING_METERS:
+                    return False
+    return True
+
+
 def slugify(value):
     value = unicodedata.normalize("NFKD", value)
     value = value.encode("ascii", "ignore").decode("ascii").lower()
@@ -431,6 +560,8 @@ def collect_district_images(
     metadata,
     known_ids,
     priority_locations,
+    min_capture_ms=RECENT_CAPTURE_CUTOFF_MS,
+    poi_radius_meters=POI_SEARCH_RADIUS_METERS,
 ):
     collected = [
         item for item in metadata
@@ -443,56 +574,112 @@ def collect_district_images(
     if len(collected) >= target:
         return 0
 
+    # Mevcut karelere MIN_FRAME_SPACING_METERS'ten yakın yeni kare eklenmez;
+    # böylece aynı sokaktan art arda çekilmiş benzer kareler birikmez.
+    spacing_cells = {}
+    for item in metadata:
+        if item.get("city") != city or item.get("district") != district:
+            continue
+        item_geometry = item.get("geometry")
+        point = item_geometry.get("coordinates") if isinstance(item_geometry, dict) else None
+        if (
+            isinstance(point, list)
+            and len(point) == 2
+            and all(isinstance(value, (int, float)) for value in point)
+        ):
+            add_spacing_point(spacing_cells, point[0], point[1])
+
     locations = priority_location_order(priority_locations, f"{city}|{district}")
     downloaded = 0
     for location in locations:
         if len(collected) >= target:
             break
-        west, south, east, north = priority_bbox(location)
+        west, south, east, north = priority_bbox(location, poi_radius_meters)
         if (east - west) * (north - south) >= 0.01:
             raise ValueError("Mapillary bounding-box area must be smaller than 0.01 square degrees")
 
-        response = session.get(
-            MAPILLARY_IMAGES_URL,
-            params={
-                "bbox": f"{west:.6f},{south:.6f},{east:.6f},{north:.6f}",
-                "fields": "id,geometry,thumb_1024_url,compass_angle,captured_at,on_foot",
-                "limit": 50,
-            },
-            timeout=45,
-        )
+        params = {
+            "bbox": f"{west:.6f},{south:.6f},{east:.6f},{north:.6f}",
+            "fields": "id,geometry,thumb_1024_url,compass_angle,captured_at,on_foot",
+            "limit": MAPILLARY_RESULT_LIMIT,
+        }
+        for attempt in range(4):
+            try:
+                response = session.get(MAPILLARY_IMAGES_URL, params=params, timeout=45)
+            except requests.RequestException:
+                if attempt == 3:
+                    raise
+                time.sleep(2 + attempt * 3)
+                continue
+            if getattr(response, "status_code", 200) != 429 or attempt == 3:
+                break
+            time.sleep(5)
         response.raise_for_status()
-        tile_count = 0
-        # Düzce'de Mapillary kareleri ağırlıklı araç çekimi olduğundan yaya
-        # kareleri öne alınır, yoksa araç çekimleri de kabul edilir.
-        items = sorted(
-            response.json().get("data", []),
-            key=lambda item: item.get("on_foot") is not True,
-        )
-        for item in items:
+        candidates = []
+        for item in response.json().get("data", []):
             image_id = str(item.get("id", ""))
             item_geometry = item.get("geometry")
             point = item_geometry.get("coordinates") if isinstance(item_geometry, dict) else None
             thumb_url = item.get("thumb_1024_url")
+            captured_at = item.get("captured_at")
             if (
                 not image_id
                 or image_id in known_ids
                 or not isinstance(point, list)
                 or len(point) != 2
                 or not thumb_url
+                or not isinstance(captured_at, (int, float))
+                or int(captured_at) < min_capture_ms
                 or not point_in_geometry(point[0], point[1], geometry)
             ):
                 continue
+            distance = haversine_meters(
+                location["latitude"], location["longitude"], point[1], point[0]
+            )
+            if distance > poi_radius_meters:
+                continue
+            candidates.append((item.get("on_foot") is not True, distance, image_id, item, point))
+        # En güncel çekim günü önce gelir; aynı gün içinde yaya çekimleri
+        # öne alınır, sonra konuma en yakın adaylar gelir.
+        candidates.sort(
+            key=lambda candidate: (
+                -(int(candidate[3]["captured_at"]) // 86_400_000),
+                candidate[0],
+                candidate[1],
+            )
+        )
 
-            filename = f"{slugify(city)}-{slugify(district)}-{image_id}.jpg"
-            image_path = IMAGE_DIR / filename
-            download_thumbnail(thumb_url, image_path)
+        accepted = []
+        for _, distance, image_id, item, point in candidates:
+            if len(collected) + len(accepted) >= target:
+                break
+            if len(accepted) >= MAX_IMAGES_PER_LOCATION:
+                break
+            if not is_spaced_enough(spacing_cells, point[0], point[1]):
+                continue
+            add_spacing_point(spacing_cells, point[0], point[1])
+            accepted.append((image_id, item, point))
+        if not accepted:
+            time.sleep(0.1)
+            continue
+
+        image_paths = [
+            IMAGE_DIR / f"{slugify(city)}-{slugify(district)}-{image_id}.jpg"
+            for image_id, _, _ in accepted
+        ]
+        download_thumbnail_many([
+            (item["thumb_1024_url"], image_path)
+            for (_, item, _), image_path in zip(accepted, image_paths)
+        ])
+        for (image_id, item, point), image_path in zip(accepted, image_paths):
+            if image_id in known_ids or not image_path.is_file():
+                continue
             entry = {
                 "id": image_id,
                 "city": city,
                 "district": district,
                 "filepath": image_path.relative_to(PROJECT_ROOT).as_posix(),
-                "geometry": item_geometry,
+                "geometry": item["geometry"],
                 "compass": item.get("compass_angle"),
                 "captured_at": item.get("captured_at"),
                 "on_foot": item.get("on_foot"),
@@ -503,10 +690,7 @@ def collect_district_images(
             collected.append(entry)
             known_ids.add(image_id)
             downloaded += 1
-            tile_count += 1
-            write_json_atomic(METADATA_PATH, metadata)
-            if len(collected) >= target or tile_count >= MAX_IMAGES_PER_TILE:
-                break
+        write_json_atomic(METADATA_PATH, metadata)
         time.sleep(0.1)
 
     print(
@@ -524,9 +708,34 @@ def main():
         default=20,
         help="Target priority public-access images per district (default: 20)",
     )
+    parser.add_argument(
+        "--since",
+        default=RECENT_CAPTURE_CUTOFF,
+        help="Only keep frames captured on or after this date, YYYY-MM-DD (default: 2025-01-01)",
+    )
+    parser.add_argument(
+        "--replace",
+        action="store_true",
+        help="Archive the current metadata file and rebuild it from recent frames only",
+    )
+    parser.add_argument(
+        "--poi-cache-dir",
+        type=Path,
+        default=None,
+        help="Directory that caches per-district OSM access points as pois-<district>.json",
+    )
+    parser.add_argument(
+        "--poi-radius",
+        type=float,
+        default=POI_SEARCH_RADIUS_METERS,
+        help="Search radius in meters around each public access point (default: 150)",
+    )
     args = parser.parse_args()
     if args.per_district < 1:
         parser.error("--per-district must be at least 1")
+    if args.poi_radius <= 0:
+        parser.error("--poi-radius must be positive")
+    min_capture_ms = capture_cutoff_ms(args.since)
 
     load_dotenv(PROJECT_ROOT / ".env")
     token = os.getenv("MAPILLARY_ACCESS_TOKEN") or os.getenv("MAPILLARY_API_TOKEN")
@@ -546,6 +755,13 @@ def main():
 
     boundaries = load_boundaries(geodata_session)
     metadata = load_metadata(METADATA_PATH)
+    if args.replace and metadata:
+        archive_path = METADATA_PATH.with_name(f"metadata_before_{args.since}.json")
+        if not archive_path.exists():
+            archive_path.write_bytes(METADATA_PATH.read_bytes())
+            print(f"Archived previous metadata to {archive_path}", flush=True)
+        metadata = []
+        write_json_atomic(METADATA_PATH, metadata)
     known_ids = {
         str(item.get("id"))
         for path in (PROJECT_ROOT / "data" / "ground_truth_150" / "metadata.json", METADATA_PATH)
@@ -558,13 +774,20 @@ def main():
         if index:
             time.sleep(1.1)
         geometry = boundaries[f"{city}|{district}"]
-        priority_locations = fetch_osm_access_points(geodata_session, geometry)
+        cache_path = args.poi_cache_dir / f"pois-{district}.json" if args.poi_cache_dir else None
+        if cache_path and cache_path.exists():
+            priority_locations = json.loads(cache_path.read_text(encoding="utf-8"))
+        else:
+            priority_locations = fetch_osm_access_points(geodata_session, geometry)
+            if cache_path:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                write_json_atomic(cache_path, priority_locations)
         priority_locations.extend(load_report_hotspots(AUTH_DB_PATH, geometry))
         category_counts = {
             category: sum(item["category"] == category for item in priority_locations)
             for category in sorted(PRIORITY_CATEGORIES)
         }
-        print(f"{district}: public access point counts {category_counts}")
+        print(f"{district}: public access point counts {category_counts}", flush=True)
         total_downloaded += collect_district_images(
             mapillary_session,
             city,
@@ -574,6 +797,8 @@ def main():
             metadata,
             known_ids,
             priority_locations,
+            min_capture_ms=min_capture_ms,
+            poi_radius_meters=args.poi_radius,
         )
     print(f"Downloaded {total_downloaded} new images into {IMAGE_DIR}")
     print("Mapillary imagery attribution: Mapillary contributors")

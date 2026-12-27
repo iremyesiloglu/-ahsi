@@ -5,20 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Düzce Erişilebilirlik İnceleme</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/styles.css?v=20261226-8">
+  <link rel="stylesheet" href="/styles.css?v=20261227-14">
 </head>
 <body>
   <section id="loginScreen" class="auth-screen">
     <form id="loginForm" class="auth-card">
-      <span class="section-kicker">DÜZCE</span>
-      <h1>İnceleme paneline giriş</h1>
+      <span class="section-kicker">DÜZCE BELEDİYESİ · PROTOTİP</span>
+      <h1>Erişilebilirlik İnceleme</h1>
+      <p class="report-description">İlçe, konum türü veya haritada alan seçin; sokak görsellerini analiz edin ve bulguları iş emrine dönüştürün.</p>
       <label for="loginUsername">Kullanıcı adı</label>
       <input id="loginUsername" name="username" autocomplete="username" required>
       <label for="loginPassword">Parola</label>
       <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
       <button class="primary-button" type="submit">Giriş yap</button>
       <p id="loginError" class="auth-message" role="status"></p>
-      <small>İlk yönetici hesabı için README’deki yerel kullanıcı oluşturma komutunu kullanın.</small>
       <a href="/citizen-report.html">Vatandaş olarak sorun bildir</a>
     </form>
   </section>
@@ -31,219 +31,265 @@
         <h1>Erişilebilirlik İnceleme</h1>
       </div>
     </div>
+    <nav class="step-links" aria-label="Senaryo adımları">
+      <a href="#mapSection">1. Seçim ve analiz</a>
+      <a href="#findingsSection">2. Bulguları incele</a>
+      <a href="#reviewSection">3. İncele</a>
+      <a href="#workOrdersSection">4. İş emirleri</a>
+    </nav>
     <div class="topbar-meta">
-      <span class="live-dot" aria-hidden="true"></span>
-      <span>İnceleme çalışma alanı</span>
-      <code id="modelName">Model yükleniyor</code>
-      <a class="map-jump" href="#routePrototype">Harita</a>
-      <a class="map-jump" href="#municipalReports">Bildirim ve iş emirleri</a>
-      <a class="map-jump" href="#recommendationsPanel">Öneriler</a>
       <span id="currentUser"></span>
       <button id="logoutButton" class="button-secondary" type="button">Çıkış</button>
     </div>
   </header>
 
   <main id="appMain" class="page-shell" hidden>
-    <section id="routePrototype" class="route-prototype panel">
+    <p id="appNotice" class="app-notice" role="status" aria-live="polite" hidden></p>
+
+    <section id="statusSection" class="panel status-panel" aria-label="Durum özeti">
+      <div class="status-grid">
+        <div class="status-card">
+          <span class="status-label">Kare</span>
+          <strong id="statusFrames">–</strong>
+          <small id="statusFramesNote"></small>
+        </div>
+        <div class="status-card">
+          <span class="status-label">İnceleme bekleyen bulgu</span>
+          <strong id="statusPending">–</strong>
+          <small id="statusPendingNote"></small>
+        </div>
+        <div class="status-card">
+          <span class="status-label">Açık iş emri</span>
+          <strong id="statusOrders">–</strong>
+          <small id="statusOrdersNote"></small>
+        </div>
+        <div class="status-card">
+          <span class="status-label">Yeni vatandaş bildirimi</span>
+          <strong id="statusReports">–</strong>
+          <small id="statusReportsNote"></small>
+        </div>
+      </div>
+      <p id="statusNextStep" class="next-step" role="status" aria-live="polite"></p>
+    </section>
+
+    <section id="mapSection" class="panel">
       <div class="panel-heading">
-        <div><span class="section-kicker">BELEDİYE SENARYOSU</span><h2>Bölge seçimi ve bulgu haritası</h2></div>
+        <div>
+          <span class="section-kicker">ADIM 1</span>
+          <h2>İlçe, konum türü veya alan seç ve analiz et</h2>
+        </div>
         <div class="map-actions">
           <button id="selectMapRegion" class="primary-button" type="button" aria-pressed="false">Haritadan alan seç</button>
           <button id="analyzeRegion" class="primary-button" type="button" hidden disabled>Seçili bölgeyi analiz et</button>
-          <button id="clearMapRegion" class="button-secondary" type="button" hidden>Alan seçimini temizle</button>
-          <button id="showMyLocation" class="button-secondary" type="button">Konumumu göster</button>
+          <button id="clearMapRegion" class="button-secondary" type="button" hidden>Seçimi temizle</button>
         </div>
       </div>
-      <p id="mapStatus" class="report-description">Görsel konumları yükleniyor…</p>
-      <p id="selectedAreaSummary" class="area-summary" role="status">Henüz alan seçilmedi. Haritada bir dikdörtgen çizerek o bölgedeki kareleri filtreleyin; ardından “Seçili bölgeyi analiz et” düğmesine basın.</p>
-      <p class="map-legend"><span><i class="legend-dot high"></i> Onaylı sorun</span><span><i class="legend-dot medium"></i> İncelenecek bulgu</span><span><i class="legend-dot info"></i> Bulgu yok</span><span><i class="legend-dot unknown"></i> Henüz analiz edilmedi</span><span><i class="legend-dot citizen"></i> Vatandaş bildirimi</span></p>
-      <div id="routeMap" role="application" aria-label="Düzce ili görsel konumları haritası"></div>
+      <div class="selection-bar" role="group" aria-label="İlçe ve konum türü seçimi">
+        <div class="selection-field">
+          <label for="districtSelect">İlçe</label>
+          <select id="districtSelect">
+            <option value="">Tüm Düzce</option>
+          </select>
+        </div>
+        <div class="selection-field">
+          <label for="categorySelect">Konum türü</label>
+          <select id="categorySelect">
+            <option value="">Tüm konumlar</option>
+            <option value="health">Sağlık tesisi yakını</option>
+            <option value="transit">Toplu taşıma durağı yakını</option>
+            <option value="public_services">Kamu hizmeti yakını</option>
+            <option value="parks">Park yakını</option>
+            <option value="social">Sosyal tesis / dernek yakını</option>
+            <option value="schools">Okul / anaokulu yakını</option>
+            <option value="worship">İbadet yeri yakını</option>
+            <option value="shopping">Pazar / alışveriş yakını</option>
+            <option value="sport">Spor / oyun alanı yakını</option>
+            <option value="accessible_facilities">Erişilebilir tesis yakını</option>
+            <option value="crossings">Yaya geçidi yakını</option>
+            <option value="report_hotspots">Vatandaş bildirimi yoğun bölge</option>
+          </select>
+        </div>
+      </div>
+      <div class="place-search" role="search" aria-label="Konum ara ve fotoğraf getir">
+        <div class="place-search-row">
+          <div class="place-search-field">
+            <label for="placeSearchInput">Konum ara</label>
+            <input id="placeSearchInput" type="search" placeholder="Mahalle, cadde, kurum veya yer adı yazın (ör. Düzce Üniversitesi)" autocomplete="off" maxlength="120">
+          </div>
+          <button id="placeSearchButton" class="button-secondary" type="button">Konum bul</button>
+        </div>
+        <p class="place-search-hint">Yazdığınız konumu Düzce içinde arar; sonucu seçtiğinizde harita o noktaya gider ve sistem oradaki güncel sokak fotoğrafını Mapillary’den alıp veri kümesine ekler.</p>
+        <p id="placeSearchStatus" class="place-search-status" role="status" aria-live="polite"></p>
+        <div id="placeResults" class="place-results" aria-label="Konum arama sonuçları" hidden></div>
+        <div id="placeQueryPanel" class="place-query-panel" aria-live="polite" hidden></div>
+      </div>
+      <p class="report-description">Üstten ilçe ve konum türü seçin, isterseniz “Haritadan alan seç” ile bir dikdörtgen çizin; ardından seçimdeki analiz edilmemiş kareleri modelle tarayın. Model güven eşiği sabittir: 0,10.</p>
+      <p id="mapStatus" class="report-description" role="status">Harita yükleniyor…</p>
+      <div id="routeMap" role="application" aria-label="Düzce ili erişilebilirlik haritası"></div>
+      <p class="map-legend">
+        <span><i class="legend-dot high"></i> Onaylı sorun</span>
+        <span><i class="legend-dot medium"></i> İncelenecek bulgu</span>
+        <span><i class="legend-dot info"></i> Bulgu yok</span>
+        <span><i class="legend-dot unknown"></i> Henüz analiz edilmedi</span>
+        <span><i class="legend-dot citizen"></i> Vatandaş bildirimi</span>
+      </p>
       <p class="map-attribution"><a href="https://www.mapillary.com/">Görsel katkısı © Mapillary</a>; harita © OpenStreetMap contributors.</p>
-      <p class="route-safety-note">Haritada sürükleyerek alan seçin. Genişletilmiş kareler Mapillary'den gelir; model çalıştırılmamış kareler gri gösterilir. Alan seçildikten sonra “Seçili bölgeyi analiz et” düğmesi bölgedeki analiz edilmemiş kareleri modelle tarar. Bulguları inceleyip onaylayın; onaylanan bulgu için iş emri oluşturabilirsiniz. Onaylı bulgular doğrulanmış kayıt, bekleyenler model önerisidir. Rota henüz hesaplanmaz; konum düğmesi yalnızca bu tarayıcıda çalışır.</p>
-      <section id="areaAnalysis" class="area-analysis" hidden aria-live="polite">
-        <div class="panel-heading">
-          <div><span class="section-kicker">SEÇİLEN ALAN</span><h3>Bulguların dağılımı</h3></div>
-        </div>
-        <p id="areaAnalysisSummary" class="report-description"></p>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Bulgu sınıfı</th><th>Toplam</th><th>Onaylı</th><th>Bekleyen</th><th>Hatalı</th></tr>
-            </thead>
-            <tbody id="areaClassRows"></tbody>
-          </table>
-        </div>
-        <p class="report-description">Dağılım, seçilen güven eşiğine göredir. Bekleyen model bulguları saha doğrulaması yapılmadan kesin sorun sayılmaz.</p>
-        <div class="area-analysis-actions">
-          <button id="downloadAreaSummary" class="button-secondary" type="button">Tarama özetini CSV indir</button>
-        </div>
-      </section>
-      <section id="priorityFindings" class="area-analysis priority-findings" hidden aria-live="polite">
-        <div class="panel-heading">
-          <div><span class="section-kicker">TARAMA SONRASI İNCELEME</span><h3>Bulgu kuyruğu</h3></div>
-          <span id="priorityFindingCount" class="count-pill">0</span>
-        </div>
-        <p class="report-description">Yüksek etki önce sıralanır. Bulguyu sağ panelde açıp inceleyin; doğruysa <strong>Onayla</strong> deyip <strong>İş emrine gönder</strong> ile ilgili birime iletin, hatalıysa nedenini seçip <strong>Ele</strong> ile kuyruktan çıkarın.</p>
-        <div id="prioritySummary" class="priority-summary" aria-live="polite"></div>
-        <p id="priorityNextStep" class="report-description"></p>
-        <div id="priorityQueueTabs" class="work-order-tabs" role="group" aria-label="Bulgu durumuna göre filtrele">
-          <button class="filter-chip active" type="button" data-finding-filter="queue" aria-pressed="true">Kuyruk</button>
-          <button class="filter-chip" type="button" data-finding-filter="eliminated" aria-pressed="false">Elendi</button>
-          <button class="filter-chip" type="button" data-finding-filter="ordered" aria-pressed="false">İş emrinde</button>
-          <button class="filter-chip" type="button" data-finding-filter="all" aria-pressed="false">Tümü</button>
-        </div>
-        <div id="priorityFindingList" class="priority-finding-list"></div>
-      </section>
+      <p id="selectedAreaSummary" class="area-summary" role="status">Henüz seçim yok. Üstten ilçe ve konum türü seçin veya “Haritadan alan seç” ile dikdörtgen çizin.</p>
+      <div class="map-result-row">
+        <p id="mapResult" class="report-description" role="status" aria-live="polite"></p>
+        <button id="downloadAreaSummary" class="button-secondary" type="button" hidden>Tarama özetini CSV indir</button>
+      </div>
     </section>
 
-    <section class="summary-grid" aria-label="Veri grubu özeti">
-      <article class="summary-card">
-        <span class="summary-icon neutral" aria-hidden="true">▧</span>
-        <div><span class="summary-label">Sokak karesi</span><strong id="totalImages">0</strong></div>
-        <small id="cityCounts">Yalnızca Düzce ili</small>
-      </article>
-      <article class="summary-card">
-        <span class="summary-icon neutral" aria-hidden="true">◎</span>
-        <div><span class="summary-label">Toplam tespit</span><strong id="totalDetections">0</strong></div>
-        <small>Tüm sınıflar</small>
-      </article>
-      <article class="summary-card">
-        <span class="summary-icon positive" aria-hidden="true">↗</span>
-        <div><span class="summary-label">Erişilebilir rampa</span><strong id="rampSummary">0</strong></div>
-        <small>Olumlu geçiş bilgisi</small>
-      </article>
-      <article class="summary-card">
-        <span class="summary-icon warning" aria-hidden="true">!</span>
-        <div><span class="summary-label">Geçişi zorlaştıran bulgu</span><strong id="barrierSummary">0</strong></div>
-        <small>Eksik rampa, engel, yüzey</small>
-      </article>
+    <section id="gallerySection" class="panel" aria-label="Görsel seçici">
+      <div class="panel-heading">
+        <div>
+          <span class="section-kicker">GÖRSEL SEÇİCİ</span>
+          <h2>Kare galerisi</h2>
+          <p class="report-description">Seçili alandaki sokak görsellerini küçük resimlerle tarayın; bir kareye tıkladığınızda inceleme ekranında açılır.</p>
+        </div>
+        <span id="galleryCount" class="count-pill">0 kare</span>
+      </div>
+      <div class="gallery-toolbar">
+        <div class="gallery-search">
+          <label class="sr-only" for="gallerySearch">Galeride ara</label>
+          <input id="gallerySearch" type="search" placeholder="Dosya adı, ilçe veya konum türü ara" autocomplete="off">
+        </div>
+        <div id="galleryFilterTabs" class="filter-tabs" role="group" aria-label="Galeri filtresi">
+          <button class="filter-chip active" type="button" data-gallery-filter="all" aria-pressed="true">Tümü</button>
+          <button class="filter-chip" type="button" data-gallery-filter="findings" aria-pressed="false">Bulgu içerenler</button>
+          <button class="filter-chip" type="button" data-gallery-filter="analyzed" aria-pressed="false">Analiz edilenler</button>
+          <button class="filter-chip" type="button" data-gallery-filter="pending" aria-pressed="false">Bekleyenler</button>
+        </div>
+        <div class="gallery-sort">
+          <label for="gallerySort">Sırala</label>
+          <select id="gallerySort">
+            <option value="recommended">Önerilen sıra</option>
+            <option value="findings">Bulgu sayısı</option>
+            <option value="captured">Çekim tarihi</option>
+          </select>
+        </div>
+      </div>
+      <p id="gallerySummary" class="report-description" role="status"></p>
+      <div id="galleryGrid" class="gallery-grid" aria-live="polite"></div>
+      <div class="gallery-footer">
+        <button id="galleryMore" class="button-secondary" type="button" hidden>Daha fazla göster</button>
+      </div>
     </section>
 
-    <div id="appNotice" class="app-notice" role="status" hidden></div>
+    <section id="findingsSection" class="panel" hidden>
+      <div class="panel-heading">
+        <div>
+          <span class="section-kicker">ADIM 2</span>
+          <h2>Bulguları incele</h2>
+        </div>
+        <span id="priorityFindingCount" class="count-pill">0</span>
+      </div>
+      <p class="report-description">Yüksek etki önce sıralanır. Bir bulguyu <strong>İncele</strong> ile açın; doğruysa onaylayın, hatalıysa nedenini seçip eleyin. Onayladığınız bulgu için iş emri oluşturabilirsiniz.</p>
+      <div id="prioritySummary" class="summary-chips"></div>
+      <p id="priorityNextStep" class="next-step"></p>
+      <div id="priorityQueueTabs" class="filter-tabs" role="group" aria-label="Bulgu durumuna göre filtrele">
+        <button class="filter-chip active" type="button" data-finding-filter="queue" aria-pressed="true">Kuyruk</button>
+        <button class="filter-chip" type="button" data-finding-filter="eliminated" aria-pressed="false">Elendi</button>
+        <button class="filter-chip" type="button" data-finding-filter="ordered" aria-pressed="false">İş emrinde</button>
+        <button class="filter-chip" type="button" data-finding-filter="all" aria-pressed="false">Tümü</button>
+      </div>
+      <div id="priorityFindingList" class="finding-list" aria-live="polite"></div>
+    </section>
 
-    <div class="workspace">
-      <aside class="left-panel panel">
-        <div class="panel-heading">
-          <div><span class="section-kicker">GÖRÜNÜM</span><h2>Filtreler</h2></div>
-          <span class="heading-icon" aria-hidden="true">☷</span>
+    <section id="reviewSection" class="panel" hidden>
+      <div class="panel-heading">
+        <div>
+          <span class="section-kicker">ADIM 3</span>
+          <h2>Seçili kareyi incele ve karar ver</h2>
         </div>
-        <div class="filter-group">
-          <label for="classFilter">Tespit sınıfı</label>
-          <select id="classFilter">
-            <option>Tümü</option>
-            <option>curb_ramp</option>
-            <option>missing_ramp</option>
-            <option>obstacle</option>
-            <option>surface_problem</option>
-          </select>
+        <div class="review-nav">
+          <button id="backToGallery" class="button-secondary" type="button">Galeride seç</button>
+          <button id="previousFinding" class="button-secondary" type="button">← Önceki bulgu</button>
+          <button id="nextFinding" class="button-secondary" type="button">Sonraki bulgu →</button>
         </div>
-        <div class="filter-group">
-          <label for="impactFilter">Erişilebilirlik etkisi</label>
-          <select id="impactFilter">
-            <option value="all">Tüm etkiler</option>
-            <option value="high">Yüksek etki</option>
-            <option value="medium">Orta etki</option>
-            <option value="info">Bilgi / olumlu</option>
-          </select>
-        </div>
-        <div class="filter-group">
-          <label for="statusFilter">İnceleme durumu</label>
-          <select id="statusFilter">
-            <option value="all">Tüm durumlar</option>
-            <option value="pending">İncelenecek</option>
-            <option value="approved">Onaylandı</option>
-            <option value="false_positive">Hatalı tespit</option>
-          </select>
-        </div>
-        <div class="filter-group confidence-filter">
-          <div class="range-row">
-            <label for="confidence">Minimum güven</label>
-            <output id="confidenceValue">0.10</output>
-          </div>
-          <input id="confidence" type="range" min="0.05" max="0.90" value="0.10" step="0.05">
-          <div class="range-scale"><span>0.05</span><span>0.90</span></div>
-        </div>
-
-        <div class="class-breakdown">
-          <h3>Sınıf dağılımı</h3>
-          <div id="distribution" class="distribution"></div>
-        </div>
-
-        <div class="navigation">
-          <button id="previous" class="button-secondary" type="button"><span aria-hidden="true">←</span> Önceki <kbd>←</kbd></button>
-          <button id="next" class="button-secondary" type="button">Sonraki <kbd>→</kbd> <span aria-hidden="true">→</span></button>
-        </div>
-
-        <div class="run-inference">
-          <h3>Model çıkarımı</h3>
-          <button id="runInference" class="primary-button" type="button">Bu karede çıkarım yap</button>
-          <button id="resetInference" class="button-secondary" type="button" disabled>Önceki sonuçları göster</button>
-          <p>İnce ayarlı YOLO modeli (<code>best.pt</code>) çalıştırılır. 0.10 eşiği daha fazla aday gösterebilir, hatalı bulguları da artırabilir. Kareyi seçmek modeli çalıştırmaz; analiz için bu düğmeye basın. Her bulguyu sahada doğrulayın.</p>
-        </div>
-      </aside>
-
-      <section class="canvas-panel panel">
-        <div class="canvas-header">
+      </div>
+      <div class="review-grid">
+        <div class="review-image">
           <div class="image-heading">
-            <span id="imageCounter" class="image-counter">Görsel 0 / 0</span>
-            <h2 id="imageName">Görsel seçilmedi</h2>
-          </div>
-          <div id="frameDetectionCount" class="frame-count">0 bulgu</div>
-        </div>
-        <div class="frame-summary">
-          <span id="frameAccessibilitySummary">Erişilebilirlik özeti yükleniyor</span>
-        </div>
-        <div id="canvasWrap" class="canvas-wrap">
-          <div class="image-stage">
-            <img id="streetImage" alt="İncelenecek sokak görseli">
-            <canvas id="boxCanvas"></canvas>
-          </div>
-          <div id="emptyCanvas" class="empty-canvas" hidden>Bu karede seçili filtrelere uyan tespit yok.</div>
-        </div>
-        <div class="canvas-legend">
-          <span><i class="legend-dot high"></i> Yüksek etki</span>
-          <span><i class="legend-dot medium"></i> Orta etki</span>
-          <span><i class="legend-dot info"></i> Erişilebilir rampa</span>
-        </div>
-      </section>
-
-      <aside class="right-panel panel">
-        <section class="review-section">
-          <div class="panel-heading">
-            <div><span class="section-kicker">KARE İNCELEMESİ</span><h2>Tespitler</h2></div>
-            <span id="detectionCount" class="count-pill">0</span>
-          </div>
-          <div id="detectionList" class="detection-list"></div>
-
-          <div class="selected-review">
-            <label for="fieldNote">Seçili bulgu için saha notu</label>
-            <textarea id="fieldNote" rows="2" maxlength="1000" placeholder="Örn. kaldırımda park etmiş araç"></textarea>
-            <label for="falsePositiveReason">Hata nedeni (hatalı tespit için)</label>
-            <select id="falsePositiveReason">
-              <option value="">Neden seçin</option>
-              <option value="wrong_class">Yanlış sınıf</option>
-              <option value="misaligned_box">Kutu konumu hatalı</option>
-              <option value="background_shadow">Arka plan / gölge</option>
-              <option value="other">Diğer</option>
-            </select>
-            <p id="reviewControlHint" class="report-description" role="status">İşlem yapmak için sağdaki tespit listesinden bir bulgu seçin.</p>
-            <div class="review-actions">
-              <button class="status-button approve" data-status="approved" type="button" disabled>Onayla</button>
-              <button class="status-button danger" data-status="false_positive" type="button" disabled>Hatalı tespit</button>
-              <button class="status-button button-secondary" data-status="pending" type="button" disabled>Beklet</button>
+            <div>
+              <h3 id="imageName">Görsel seçilmedi</h3>
+              <p id="imageMetaLine" class="report-description"></p>
             </div>
-            <p id="reviewActionResult" class="report-description" role="status" aria-live="polite"></p>
-            <div id="findingWorkOrder" class="finding-work-order" hidden>
-              <h3>İş emri</h3>
-              <p id="findingWorkOrderHint" class="report-description" role="status"></p>
-              <form id="findingWorkOrderForm" hidden>
+            <span id="imageDetectionCount" class="count-pill">0 bulgu</span>
+          </div>
+          <div class="viewer-toolbar" role="group" aria-label="Görüntüleme araçları">
+            <button id="zoomOut" class="tool-button" type="button" aria-label="Uzaklaştır">−</button>
+            <span id="zoomLabel" class="zoom-label">%100</span>
+            <button id="zoomIn" class="tool-button" type="button" aria-label="Yakınlaştır">+</button>
+            <button id="zoomReset" class="tool-button" type="button">Sığdır</button>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <button id="toggleBoxes" class="tool-button" type="button" aria-pressed="true">Kutuları gizle</button>
+          </div>
+          <div id="canvasWrap" class="canvas-wrap">
+            <div class="image-stage">
+              <img id="streetImage" alt="İncelenecek sokak görseli">
+              <canvas id="boxCanvas"></canvas>
+              <div id="imageLoading" class="image-loading" hidden>Görsel yükleniyor…</div>
+            </div>
+          </div>
+          <dl id="frameMeta" class="frame-meta"></dl>
+          <p id="frameSummary" class="report-description"></p>
+          <div class="canvas-legend">
+            <span><i class="legend-dot high"></i> Yüksek etki</span>
+            <span><i class="legend-dot medium"></i> Orta etki</span>
+            <span><i class="legend-dot info"></i> Erişilebilir rampa</span>
+          </div>
+        </div>
+
+        <aside class="review-decision">
+          <div id="findingPanel" hidden>
+            <div class="card-heading">
+              <h3 id="findingTitle"></h3>
+              <span id="findingStateBadge" class="status-pill"></span>
+            </div>
+            <p id="findingMeta" class="report-description"></p>
+            <p id="findingReasonNote" class="note-line" hidden></p>
+            <div id="frameFindings" class="frame-findings" hidden></div>
+
+            <div id="reviewNoteBox">
+              <label for="fieldNote">Saha notu (isteğe bağlı)</label>
+              <textarea id="fieldNote" rows="2" maxlength="1000" placeholder="Örn. kaldırımda park etmiş araç"></textarea>
+            </div>
+
+            <div id="reviewActions" class="review-actions">
+              <button id="approveFinding" class="primary-button" type="button">Onayla</button>
+              <button id="eliminateFinding" class="button-secondary" type="button">Ele</button>
+              <button id="pendingFinding" class="button-secondary" type="button">Beklet</button>
+              <button id="reopenFinding" class="button-secondary" type="button">Geri al</button>
+            </div>
+
+            <div id="eliminateBox" class="eliminate-box" hidden>
+              <label for="eliminateReason">Eleme nedeni</label>
+              <select id="eliminateReason">
+                <option value="">Neden seçin</option>
+                <option value="wrong_class">Yanlış sınıf</option>
+                <option value="misaligned_box">Kutu konumu hatalı</option>
+                <option value="background_shadow">Arka plan / gölge</option>
+                <option value="other">Diğer</option>
+              </select>
+              <div class="inline-actions">
+                <button id="confirmEliminate" class="primary-button" type="button">Elemeyi onayla</button>
+                <button id="cancelEliminate" class="button-secondary" type="button">Vazgeç</button>
+              </div>
+            </div>
+
+            <div id="findingOrderBox" class="order-box" hidden>
+              <h3>İş emri oluştur</h3>
+              <p class="report-description">Bulgu onaylandı. Sorumlu birim, öncelik ve hedef tarihi seçip iş emrini oluşturun.</p>
+              <form id="findingOrderForm">
                 <label for="findingDepartment">Sorumlu birim</label>
                 <select id="findingDepartment" name="department" required>
                   <option value="Fen İşleri">Fen İşleri</option>
                   <option value="Ulaşım">Ulaşım</option>
                   <option value="Park ve Bahçeler">Park ve Bahçeler</option>
                 </select>
-                <div class="work-order-form-row">
+                <div class="form-row">
                   <div>
                     <label for="findingPriority">Öncelik</label>
                     <select id="findingPriority" name="priority">
@@ -258,142 +304,58 @@
                 </div>
                 <button class="primary-button" type="submit">İş emri oluştur</button>
               </form>
-              <p id="findingWorkOrderResult" class="report-description" role="status" aria-live="polite"></p>
             </div>
-          </div>
-        </section>
 
-        <section class="approved-report">
-          <div class="panel-heading report-heading">
-            <div><span class="section-kicker">İNCELEME İLERLEMESİ</span><h2>Doğrulama özeti</h2></div>
-          </div>
-          <p id="thresholdSummary" class="report-description">Güven eşiğine göre inceleme özeti</p>
-          <div id="reviewProgress" class="review-progress"></div>
-          <div id="falsePositiveSummary" class="reason-summary"></div>
-          <div class="model-comparison">
-            <details>
-              <summary>Model değerlendirme ölçümleri</summary>
-              <div id="modelComparison" class="model-comparison-grid"></div>
-              <p class="report-description">Kayıtlı ölçümlerdir; güven eşiği değişince yeniden hesaplanmaz.</p>
-            </details>
-          </div>
-        </section>
+            <div id="existingOrderBox" class="order-box" hidden>
+              <h3>Bu bulgu iş emrinde</h3>
+              <p id="existingOrderText"></p>
+              <button id="goToOrder" class="button-secondary" type="button">İş emrine git</button>
+            </div>
 
-        <section class="approved-report">
-          <div class="panel-heading report-heading">
-            <div><span class="section-kicker">DOĞRULANMIŞ BULGULAR</span><h2>İyileştirme raporu</h2></div>
-            <span id="approvedCount" class="count-pill">0</span>
+            <p id="reviewFeedback" class="feedback-line" role="status" aria-live="polite"></p>
           </div>
-          <p class="report-description">Onaylanan bulgular dışa aktarılabilir saha kaydına dönüşür.</p>
-          <div id="approvedReport" class="detection-list"></div>
-          <div class="export-actions">
-            <a id="csvExport" href="/api/export/csv" download><span aria-hidden="true">↓</span> CSV indir</a>
-            <a id="jsonExport" href="/api/export/json" download><span aria-hidden="true">↓</span> JSON indir</a>
+          <div id="noFindingMessage" class="empty-report" hidden>
+            <p id="noFindingText"></p>
+            <button id="analyzeFrame" class="primary-button" type="button" hidden>Analiz et</button>
           </div>
-        </section>
-      </aside>
-    </div>
-
-    <section id="municipalReports" class="workflow-panel panel">
-      <div class="panel-heading">
-        <div><span class="section-kicker">SAHA GERİ BİLDİRİMİ</span><h2>Vatandaş bildirimleri ve iş emirleri</h2></div>
-        <a href="/citizen-report.html" target="_blank" rel="noopener">Vatandaş bildirim formunu aç</a>
+        </aside>
       </div>
-      <p class="report-description">Bu iş akışı Düzce ili içindir. Haritadan alan seçip analiz ettikten sonra öncelikli bulgu kuyruğundan bir bulguyu inceleyin ve sağ panelden öncelik, hedef tarih ve sorumlu birimle doğrudan iş emri oluşturun; iş emri oluşturulunca bulgu otomatik onaylanır. Önce onayladığınız bulgular kuyrukta toplanır ve buradan da iş emri açabilirsiniz. Vatandaş bildirimleri aynı listede incelenir. Oluşturulan iş emirleri aşağıdaki takip panosunda durum ve kaynağa göre filtrelenir; birim, öncelik, hedef tarih, durum ve saha notu aynı karttan güncellenir. Oluşturma ve güncelleme için yönetici veya incelemeci rolü gerekir; bildirim ve fotoğrafları yalnızca giriş yapmış belediye kullanıcıları görür.</p>
-      <div class="pending-work-orders">
-        <div class="workflow-card-heading">
-          <h3>İş emri bekleyen onaylı bulgular</h3>
-          <span id="pendingWorkOrderCount" class="count-pill">0</span>
+    </section>
+
+    <section id="workOrdersSection" class="panel">
+      <div class="panel-heading">
+        <div>
+          <span class="section-kicker">ADIM 4</span>
+          <h2>İş emirlerini takip et</h2>
         </div>
-        <p class="report-description">Kare incelemesinde onayladığınız sorun bulguları burada listelenir; bir alan seçiliyse yalnızca o alandaki bulgular gösterilir. Sorumlu birimi seçip aynı sayfada iş emri oluşturabilirsiniz. Rampa bulguları iş emri gerektirmez ve iş emri açılmış bulgular bu listeden çıkar.</p>
-        <p id="pendingWorkOrderStatus" class="report-description" role="status" aria-live="polite"></p>
-        <div id="pendingWorkOrderList" class="workflow-list" aria-live="polite"></div>
+        <a id="workOrderCsvExport" class="button-secondary" href="/api/work-orders/export.csv" download>İş emirlerini CSV indir</a>
       </div>
-      <div class="workflow-grid">
-        <section>
-          <h3>Vatandaş bildirimleri</h3>
-          <div id="citizenReportList" class="workflow-list" aria-live="polite"></div>
-        </section>
-        <section>
-          <div class="work-order-board-heading">
-            <h3>İş emirleri <span id="workOrderCount" class="count-pill">0</span></h3>
-            <a id="workOrderCsvExport" href="/api/work-orders/export.csv" download>İş emirlerini CSV indir</a>
-          </div>
-          <div id="workOrderStatusTabs" class="work-order-tabs" role="group" aria-label="İş emri durumuna göre filtrele">
-            <button class="filter-chip active" type="button" data-order-status="all" aria-pressed="true">Tümü</button>
-            <button class="filter-chip" type="button" data-order-status="assigned" aria-pressed="false">Açık</button>
-            <button class="filter-chip" type="button" data-order-status="in_progress" aria-pressed="false">Devam ediyor</button>
-            <button class="filter-chip" type="button" data-order-status="completed" aria-pressed="false">Tamamlandı</button>
-          </div>
-          <label class="work-order-source-filter" for="workOrderSourceFilter">Kaynak</label>
-          <select id="workOrderSourceFilter">
-            <option value="all">Tüm kaynaklar</option>
-            <option value="finding">Model bulgusu</option>
-            <option value="citizen_report">Vatandaş bildirimi</option>
-          </select>
-          <div id="workOrderList" class="workflow-list" aria-live="polite"></div>
-        </section>
+      <p class="report-description">Bulgu veya vatandaş bildiriminden oluşturulan iş emirleri burada toplanır. Sorumlu birim, öncelik, hedef tarih, durum ve saha notu aynı karttan güncellenir. Tamamlandı seçilirken saha notu zorunludur. Tamamlanan iş emrinde “Yeni fotoğrafla doğrula” düğmesi aynı noktanın güncel Mapillary sokak fotoğrafını getirir, ilk kareyle yan yana gösterir ve “sorun giderildi / sorun devam ediyor” kararını kaydeder.</p>
+      <div id="workOrderStatusTabs" class="filter-tabs" role="group" aria-label="İş emri durumuna göre filtrele">
+        <button class="filter-chip active" type="button" data-order-status="all" aria-pressed="true">Tümü</button>
+        <button class="filter-chip" type="button" data-order-status="assigned" aria-pressed="false">Atandı</button>
+        <button class="filter-chip" type="button" data-order-status="in_progress" aria-pressed="false">Çalışma sürüyor</button>
+        <button class="filter-chip" type="button" data-order-status="completed" aria-pressed="false">Tamamlandı</button>
       </div>
-    </section>
+      <div id="workOrderList" class="order-list" aria-live="polite"></div>
 
-    <section id="recommendationsPanel" class="recommendations-panel panel" aria-labelledby="recommendationsHeading">
-      <div class="panel-heading">
-        <div><span class="section-kicker">SAHA KARAR DESTEĞİ</span><h2 id="recommendationsHeading">Yapılacaklar ve öneriler</h2></div>
-      </div>
-      <p class="report-description">Bu genel kontrol listesi otomatik iş emri veya teknik karar üretmez. Model bulgularını ve vatandaş bildirimlerini önce yetkili personel doğrulamalıdır.</p>
-      <div class="recommendation-grid">
-        <article class="recommendation-card">
-          <h3>Her bulguda önce doğrula</h3>
-          <ol>
-            <li>Görselin konumunu ve içeriğini kontrol et.</li>
-            <li>Sorunun gerçekten var olup olmadığını incele.</li>
-            <li>Emin değilsen bulguyu beklet ve saha kontrolü iste.</li>
-          </ol>
-        </article>
-        <article class="recommendation-card">
-          <h3>Rampa eksikliği</h3>
-          <p>Geçiş noktasını yerinde incelet. Erişilebilir ve kesintisiz bir geçiş için teknik birimden çözüm değerlendirmesi iste.</p>
-        </article>
-        <article class="recommendation-card">
-          <h3>Geçiş engeli veya bozuk yüzey</h3>
-          <p>Engelin türünü, konumunu ve geçişe etkisini not et. Doğrulandıysa sorumlu birime iş emri ver ve tamamlanınca sonucu kontrol et.</p>
-        </article>
-        <article class="recommendation-card">
-          <h3>Erişilebilir rampa tespiti</h3>
-          <p>Rampanın kullanılabilirliğini ve geçiş yolunun devamını kontrol et. Tek bir olumlu bulgu, güzergâhın tamamının erişilebilir olduğunu göstermez.</p>
-        </article>
-        <article class="recommendation-card">
-          <h3>Vatandaş bildirimi</h3>
-          <p>Konum ve açıklamayı incele, gerekirse fotoğrafla doğrula. Uygunsa sorumlu birime iş emri oluştur; durumu ve saha notunu güncel tut.</p>
-        </article>
-      </div>
-    </section>
-
-    <section id="userAdmin" class="user-admin panel" hidden>
-      <details>
-        <summary class="panel-heading">
-          <div><span class="section-kicker">YÖNETİCİ</span><h2>Kullanıcı ve rol yönetimi</h2></div>
+      <details id="citizenDetails" class="citizen-details">
+        <summary>
+          <span>Vatandaş bildirimleri</span>
+          <span id="citizenReportCount" class="count-pill">0</span>
         </summary>
-        <form id="userCreateForm" class="user-create-form">
-          <label for="newUsername">Kullanıcı adı</label>
-          <input id="newUsername" name="username" minlength="3" maxlength="64" required>
-          <label for="newPassword">Geçici parola (en az 12 karakter)</label>
-          <input id="newPassword" name="password" type="password" minlength="12" autocomplete="new-password" required>
-          <label for="newRole">Rol</label>
-          <select id="newRole" name="role">
-            <option value="reviewer">İncelemeci</option>
-            <option value="viewer">Salt okunur</option>
-            <option value="admin">Yönetici</option>
-          </select>
-          <button class="primary-button" type="submit">Kullanıcı oluştur</button>
-        </form>
-        <p id="userAdminMessage" class="auth-message" role="status"></p>
-        <div id="userList" class="user-list"></div>
+        <div class="citizen-details-body">
+          <div class="panel-heading">
+            <p class="report-description">Vatandaşların fotoğraf ve konumla gönderdiği bildirimler. Yeni bildirimi incelemeye alın; uygun bulunan bildirim için iş emri oluşturun. Her bildirimin vatandaşa verilen takip kodu kartta görünür.</p>
+            <a href="/citizen-report.html" target="_blank" rel="noopener">Vatandaş bildirim formunu aç</a>
+          </div>
+          <div id="citizenReportList" class="order-list" aria-live="polite"></div>
+        </div>
       </details>
     </section>
   </main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/app.js?v=20261226-8"></script>
+  <script src="/app.js?v=20261227-14"></script>
 </body>
 </html>

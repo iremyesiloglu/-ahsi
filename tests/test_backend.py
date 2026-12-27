@@ -2,6 +2,7 @@ import base64
 import csv
 import io
 import json
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -27,6 +28,9 @@ from backend.main import (
 import backend.main as backend_main
 
 
+RECENT_CAPTURED_AT = 1752796800000  # 2025-07-18, Mapillary'de Düzce için bulunan en güncel çekim günü
+
+
 def test_api_has_expected_routes():
     paths = {route.path for route in app.routes}
     assert "/api/meta" in paths
@@ -38,19 +42,27 @@ def test_api_has_expected_routes():
     assert "/api/export/json" in paths
     assert "/api/report/approved" in paths
     assert "/api/review/summary" in paths
+    assert "/api/overview" in paths
     assert "/api/model-metrics" in paths
     assert "/api/infer/reset" in paths
     assert "/api/explain/{detection_id}" not in paths
     assert "/api/geo-images" in paths
+    assert "/api/thumbnail" in paths
+    assert "/api/districts" in paths
     assert "/api/auth/login" in paths
     assert "/api/users" in paths
     assert "/api/citizen-reports" in paths
+    assert "/api/citizen-reports/nearby" in paths
+    assert "/api/citizen-reports/track/{code}" in paths
     assert "/api/citizen-reports/{report_id}/photo" in paths
     assert "/api/citizen-reports/{report_id}/work-orders" in paths
     assert "/api/detections/{detection_id}/work-orders" in paths
     assert "/api/work-orders" in paths
     assert "/api/work-orders/export.csv" in paths
     assert "/api/work-orders/{work_order_id}" in paths
+    assert "/api/work-orders/{work_order_id}/verification" in paths
+    assert "/api/places/search" in paths
+    assert "/api/places/photo" in paths
 
 
 def test_accessibility_impact_for_four_classes():
@@ -253,12 +265,23 @@ def test_inference_saves_separate_results_and_can_restore_original(monkeypatch, 
         json.dumps([{"image": image, "city": "Düzce", "detections": []}]),
         encoding="utf-8",
     )
+    metadata = tmp_path / "metadata.json"
+    metadata.write_text(json.dumps([{
+        "id": "sample",
+        "city": "Düzce",
+        "filepath": image,
+        "geometry": {"type": "Point", "coordinates": [31.16, 40.84]},
+        "captured_at": RECENT_CAPTURED_AT,
+    }]), encoding="utf-8")
     inference_results = tmp_path / "results" / "inference_results.json"
     monkeypatch.setattr(backend_main, "ROOT", tmp_path)
     monkeypatch.setattr(backend_main, "IMAGE_DIR", image_dir)
     monkeypatch.setattr(backend_main, "MODEL_PATH", weights)
     monkeypatch.setattr(backend_main, "INFERENCE_RESULTS_PATH", inference_results)
     monkeypatch.setattr(backend_main, "DETECTION_PATH", original_detections)
+    monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", metadata)
+    monkeypatch.setattr(backend_main, "EXPANDED_METADATA_PATH", tmp_path / "missing-expanded.json")
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_METADATA_PATH", tmp_path / "missing-place.json")
 
     class Value:
         def __init__(self, value):
@@ -335,6 +358,7 @@ def test_geo_image_endpoint_returns_only_duzce_dataset_points(monkeypatch, tmp_p
             "city": "duzce",
             "filepath": "data/ground_truth_150/images/duzce_001.jpg",
             "geometry": {"coordinates": ["31.1", "40.8"]},
+            "captured_at": RECENT_CAPTURED_AT,
         },
         {
             "city": "duzce",
@@ -349,6 +373,8 @@ def test_geo_image_endpoint_returns_only_duzce_dataset_points(monkeypatch, tmp_p
     ]), encoding="utf-8")
     monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", metadata)
     monkeypatch.setattr(backend_main, "EXPANDED_METADATA_PATH", tmp_path / "no-expanded-metadata.json")
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_METADATA_PATH", tmp_path / "no-place-metadata.json")
+    monkeypatch.setattr(backend_main, "AUTH_DB_PATH", tmp_path / "users.sqlite3")
     monkeypatch.setattr(backend_main, "load_records", lambda: [])
     monkeypatch.setattr(backend_main, "load_statuses", lambda: {})
 
@@ -358,9 +384,10 @@ def test_geo_image_endpoint_returns_only_duzce_dataset_points(monkeypatch, tmp_p
     assert points[0] == {
         "image": "data/ground_truth_150/images/duzce_001.jpg",
         "city": "Düzce",
-        "district": "",
+        "district": "Düzce Merkez",
         "latitude": 40.8,
         "longitude": 31.1,
+        "captured_at": RECENT_CAPTURED_AT,
         "problem_count": 0,
         "approved_problem_count": 0,
         "pending_problem_count": 0,
@@ -375,11 +402,13 @@ def test_map_bounds_filter_records_by_gps_and_reject_invalid_bounds(monkeypatch,
             "city": "Düzce",
             "filepath": "data/ground_truth_150/images/inside.jpg",
             "geometry": {"coordinates": [31.16, 40.84]},
+            "captured_at": RECENT_CAPTURED_AT,
         },
         {
             "city": "Düzce",
             "filepath": "data/ground_truth_150/images/outside.jpg",
             "geometry": {"coordinates": [31.30, 40.90]},
+            "captured_at": RECENT_CAPTURED_AT,
         },
     ]), encoding="utf-8")
     monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", metadata)
@@ -400,6 +429,236 @@ def test_map_bounds_filter_records_by_gps_and_reject_invalid_bounds(monkeypatch,
     assert error.value.status_code == 422
 
 
+def _square_geometry(west, south, east, north):
+    return {
+        "type": "Polygon",
+        "coordinates": [[
+            [west, south], [east, south], [east, north], [west, north], [west, south],
+        ]],
+    }
+
+
+def _selection_metadata_and_boundaries(tmp_path):
+    metadata = tmp_path / "selection_metadata.json"
+    metadata.write_text(json.dumps([
+        {
+            "city": "Düzce",
+            "sampling_category": "health",
+            "filepath": "data/expanded_coverage/images/a.jpg",
+            "geometry": {"type": "Point", "coordinates": [31.1, 40.8]},
+            "captured_at": RECENT_CAPTURED_AT,
+        },
+        {
+            "city": "Düzce",
+            "sampling_category": "transit",
+            "filepath": "data/expanded_coverage/images/b.jpg",
+            "geometry": {"type": "Point", "coordinates": [31.15, 40.81]},
+            "captured_at": RECENT_CAPTURED_AT,
+        },
+        {
+            "city": "Düzce",
+            "sampling_category": "health",
+            "filepath": "data/expanded_coverage/images/c.jpg",
+            "geometry": {"type": "Point", "coordinates": [31.1, 41.1]},
+            "captured_at": RECENT_CAPTURED_AT,
+        },
+    ]), encoding="utf-8")
+    boundaries = tmp_path / "district_boundaries.json"
+    boundaries.write_text(json.dumps({
+        "Düzce|Merkez": _square_geometry(31.0, 40.7, 31.3, 40.9),
+        "Düzce|Akçakoca": _square_geometry(31.0, 41.0, 31.3, 41.2),
+        "Sakarya|Karasu": _square_geometry(30.0, 40.5, 30.4, 40.9),
+    }), encoding="utf-8")
+    return metadata, boundaries
+
+
+def _patch_selection_sources(monkeypatch, tmp_path, metadata, boundaries):
+    monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", tmp_path / "missing-metadata.json")
+    monkeypatch.setattr(backend_main, "EXPANDED_METADATA_PATH", metadata)
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_METADATA_PATH", tmp_path / "missing-place-metadata.json")
+    monkeypatch.setattr(backend_main, "DISTRICT_BOUNDARIES_PATH", boundaries)
+
+
+def test_selection_filters_records_by_district_category_and_bbox(monkeypatch, tmp_path):
+    metadata, boundaries = _selection_metadata_and_boundaries(tmp_path)
+    _patch_selection_sources(monkeypatch, tmp_path, metadata, boundaries)
+    prefix = "data/expanded_coverage/images/"
+    records = [
+        {"image": f"{prefix}a.jpg"},
+        {"image": f"{prefix}b.jpg"},
+        {"image": f"{prefix}c.jpg"},
+        {"image": "data/ground_truth_150/images/no-gps.jpg"},
+    ]
+
+    assert backend_main.records_in_selection(records) == records
+    assert backend_main.records_in_selection(records, district="Merkez") == records[:2]
+    assert backend_main.records_in_selection(records, category="health") == [records[0], records[2]]
+    assert backend_main.records_in_selection(
+        records, district="Akçakoca", category="health"
+    ) == [records[2]]
+    assert backend_main.records_in_selection(
+        records,
+        bbox="31.05,40.75,31.2,40.85",
+        district="Merkez",
+        category="health",
+    ) == [records[0]]
+    for kwargs in ({"district": "Olmayan"}, {"district": "Karasu"}):
+        with pytest.raises(HTTPException) as error:
+            backend_main.records_in_selection(records, **kwargs)
+        assert error.value.status_code == 422
+
+
+def test_districts_endpoint_returns_geometry_bounds_and_category_counts(monkeypatch, tmp_path):
+    metadata, boundaries = _selection_metadata_and_boundaries(tmp_path)
+    _patch_selection_sources(monkeypatch, tmp_path, metadata, boundaries)
+
+    districts = {item["district"]: item for item in backend_main.districts(user={"role": "viewer"})}
+
+    assert set(districts) == {"Merkez", "Akçakoca"}
+    assert districts["Merkez"]["city"] == "Düzce"
+    assert districts["Merkez"]["bounds"] == [31.0, 40.7, 31.3, 40.9]
+    assert districts["Merkez"]["geometry"]["type"] == "Polygon"
+    assert districts["Merkez"]["image_count"] == 2
+    assert districts["Merkez"]["category_counts"] == {"health": 1, "transit": 1}
+    assert districts["Akçakoca"]["image_count"] == 1
+    assert districts["Akçakoca"]["category_counts"] == {"health": 1}
+
+
+def test_infer_region_and_images_filter_by_district_and_category(monkeypatch, tmp_path):
+    metadata, boundaries = _selection_metadata_and_boundaries(tmp_path)
+    _patch_selection_sources(monkeypatch, tmp_path, metadata, boundaries)
+    prefix = "data/expanded_coverage/images/"
+    image_dir = tmp_path / "data" / "expanded_coverage" / "images"
+    image_dir.mkdir(parents=True)
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        (image_dir / name).write_bytes(b"test image")
+    weights = tmp_path / "best.pt"
+    weights.write_bytes(b"test weights")
+    inference_results = tmp_path / "results" / "inference_results.json"
+    records = [
+        {"image": f"{prefix}{name}", "city": "Düzce", "detections": [], "analysis_status": "not_analyzed"}
+        for name in ("a.jpg", "b.jpg", "c.jpg")
+    ]
+    monkeypatch.setattr(backend_main, "ROOT", tmp_path)
+    monkeypatch.setattr(backend_main, "IMAGE_DIR", tmp_path / "data" / "ground_truth_150" / "images")
+    monkeypatch.setattr(backend_main, "EXPANDED_IMAGE_DIR", image_dir)
+    monkeypatch.setattr(backend_main, "MODEL_PATH", weights)
+    monkeypatch.setattr(backend_main, "INFERENCE_RESULTS_PATH", inference_results)
+    monkeypatch.setattr(backend_main, "load_statuses", lambda: {})
+
+    def fake_load_records():
+        saved = backend_main.load_inference_results()
+        return [
+            {**record, "analysis_status": "analyzed"}
+            if record["image"] in saved
+            else record
+            for record in records
+        ]
+
+    monkeypatch.setattr(backend_main, "load_records", fake_load_records)
+
+    class Value:
+        def __init__(self, value):
+            self.value = value
+
+        def item(self):
+            return self.value
+
+    class Coordinates:
+        def tolist(self):
+            return [1.0, 2.0, 3.0, 4.0]
+
+    class Box:
+        cls = Value(2)
+        conf = Value(0.9)
+        xyxy = [Coordinates()]
+
+    class FakeModel:
+        def __init__(self, path):
+            assert path == str(weights)
+
+        def predict(self, **kwargs):
+            return [type("Result", (), {"boxes": [Box()]})()]
+
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=FakeModel))
+
+    assert [
+        item["image"] for item in backend_main.images(
+            district="Merkez", category="health", confidence=0.25, user={"role": "viewer"}
+        )
+    ] == [f"{prefix}a.jpg"]
+
+    result = backend_main.infer_region(
+        None, district="Merkez", category="health", confidence=0.25, limit=25,
+        user={"role": "reviewer"},
+    )
+    assert result["total_candidates"] == 1
+    assert result["analyzed_count"] == 1
+    assert [item["image"] for item in result["analyzed"]] == [f"{prefix}a.jpg"]
+    assert [item["image"] for item in backend_main.images(
+        district="Merkez", confidence=0.25, user={"role": "viewer"}
+    )] == [f"{prefix}a.jpg", f"{prefix}b.jpg"]
+
+    done = backend_main.infer_region(
+        None, district="Merkez", category="health", confidence=0.25, limit=25,
+        user={"role": "reviewer"},
+    )
+    assert done["total_candidates"] == 0
+    with pytest.raises(HTTPException) as error:
+        backend_main.infer_region(
+            None, district="Olmayan", confidence=0.25, limit=25, user={"role": "reviewer"}
+        )
+    assert error.value.status_code == 422
+    with pytest.raises(HTTPException) as error:
+        backend_main.infer_region(None, confidence=0.25, limit=25, user={"role": "reviewer"})
+    assert error.value.status_code == 422
+
+
+def test_work_order_csv_export_filters_by_district(monkeypatch, tmp_path):
+    _, boundaries = _selection_metadata_and_boundaries(tmp_path)
+    monkeypatch.setattr(backend_main, "DISTRICT_BOUNDARIES_PATH", boundaries)
+    now = 1700000000
+
+    def row(order_id, latitude, longitude):
+        return {
+            "id": order_id,
+            "status": "assigned",
+            "source_type": "finding",
+            "title": "Kaldırım",
+            "department": "Fen İşleri",
+            "priority": "normal",
+            "due_date": None,
+            "latitude": latitude,
+            "longitude": longitude,
+            "image": "data/expanded_coverage/images/a.jpg",
+            "report_id": None,
+            "report_description": None,
+            "class_name": "obstacle",
+            "resolution_note": "",
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    monkeypatch.setattr(
+        backend_main,
+        "work_order_rows",
+        lambda: [
+            row("id-merkez", 40.8, 31.1),
+            row("id-akcakoca", 41.1, 31.1),
+            row("id-nogps", None, None),
+        ],
+    )
+
+    response = backend_main.export_work_orders_csv(district="Merkez", user={"role": "viewer"})
+
+    lines = response.body.decode("utf-8-sig").splitlines()
+    assert len(lines) == 2
+    assert "ID-MERKE" in lines[1]
+    with pytest.raises(HTTPException) as error:
+        backend_main.export_work_orders_csv(district="Olmayan", user={"role": "viewer"})
+    assert error.value.status_code == 422
+
+
 def test_geo_image_points_count_only_accessibility_problems_not_false_positives(monkeypatch, tmp_path):
     metadata = tmp_path / "metadata.json"
     image_path = "data/ground_truth_150/images/sample.jpg"
@@ -407,6 +666,7 @@ def test_geo_image_points_count_only_accessibility_problems_not_false_positives(
         "city": "Düzce",
         "filepath": image_path,
         "geometry": {"coordinates": [31.16, 40.84]},
+        "captured_at": RECENT_CAPTURED_AT,
     }]), encoding="utf-8")
     detections = [
         {"id": "approved", "class_id": 1},
@@ -416,6 +676,8 @@ def test_geo_image_points_count_only_accessibility_problems_not_false_positives(
     ]
     monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", metadata)
     monkeypatch.setattr(backend_main, "EXPANDED_METADATA_PATH", tmp_path / "no-expanded-metadata.json")
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_METADATA_PATH", tmp_path / "no-place-metadata.json")
+    monkeypatch.setattr(backend_main, "AUTH_DB_PATH", tmp_path / "users.sqlite3")
     monkeypatch.setattr(
         backend_main,
         "load_records",
@@ -454,12 +716,14 @@ def test_expanded_coverage_is_duzce_only_and_new_images_are_unanalyzed(monkeypat
             "sampling_category": "health",
             "filepath": "data/expanded_coverage/images/duzce-merkez-sample.jpg",
             "geometry": {"type": "Point", "coordinates": [31.04, 40.83]},
+            "captured_at": RECENT_CAPTURED_AT,
         },
         {
             "city": "Sakarya",
             "district": "Karasu",
             "filepath": "data/expanded_coverage/images/sakarya-karasu-sample.jpg",
             "geometry": {"type": "Point", "coordinates": [30.78, 41.10]},
+            "captured_at": RECENT_CAPTURED_AT,
         },
     ]), encoding="utf-8")
     monkeypatch.setattr(backend_main, "ROOT", root)
@@ -470,6 +734,9 @@ def test_expanded_coverage_is_duzce_only_and_new_images_are_unanalyzed(monkeypat
     monkeypatch.setattr(backend_main, "EXPANDED_IMAGE_DIR", image_dir)
     monkeypatch.setattr(backend_main, "EXPANDED_METADATA_PATH", metadata_path)
     monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", root / "missing-metadata.json")
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_METADATA_PATH", root / "missing-place-metadata.json")
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_IMAGE_DIR", root / "data" / "place_queries" / "images")
+    monkeypatch.setattr(backend_main, "AUTH_DB_PATH", root / "users.sqlite3")
     monkeypatch.setattr(backend_main, "DETECTION_PATH", root / "results" / "detections.json")
     monkeypatch.setattr(
         backend_main,
@@ -1026,3 +1293,1341 @@ def test_legacy_work_order_schema_is_migrated_without_losing_report_orders(monke
     with sqlite3.connect(database) as connection:
         event_count = connection.execute("SELECT COUNT(*) FROM work_order_events").fetchone()[0]
     assert event_count == 1
+    assert "completed_at" in columns
+    assert {"tracking_code"} <= {row[1] for row in sqlite3.connect(database).execute("PRAGMA table_info(citizen_reports)")}
+    report = backend_main.citizen_report_rows()[0]
+    assert len(report["tracking_code"]) == 8
+    assert set(report["tracking_code"]) <= set(backend_main.TRACKING_CODE_ALPHABET)
+    tracked = backend_main.track_citizen_report(report["tracking_code"])
+    assert tracked["status"] == "work_order_created"
+    assert tracked["work_order_status"] == "assigned"
+    assert tracked["tracking_code_display"] == f"{report['tracking_code'][:4]}-{report['tracking_code'][4:]}"
+
+
+def test_overview_summarizes_frames_findings_orders_and_reports(monkeypatch):
+    records = [
+        {
+            "image": "data/expanded_coverage/images/a.jpg",
+            "city": "Düzce",
+            "detections": [
+                {"id": "ramp-approved", "class_id": 0, "class_name": "curb_ramp", "confidence": 0.8},
+                {"id": "obstacle-approved", "class_id": 2, "class_name": "obstacle", "confidence": 0.8},
+            ],
+        },
+        {
+            "image": "data/expanded_coverage/images/b.jpg",
+            "city": "Düzce",
+            "detections": [
+                {"id": "missing-approved", "class_id": 1, "class_name": "missing_ramp", "confidence": 0.8},
+                {"id": "surface-low", "class_id": 3, "class_name": "surface_problem", "confidence": 0.05},
+            ],
+        },
+        {
+            "image": "data/expanded_coverage/images/c.jpg",
+            "city": "Düzce",
+            "analysis_status": "not_analyzed",
+            "detections": [],
+        },
+        {
+            "image": "data/ground_truth_150/images/no-gps.jpg",
+            "city": "Düzce",
+            "detections": [
+                {"id": "unmapped-obstacle", "class_id": 2, "class_name": "obstacle", "confidence": 0.9},
+            ],
+        },
+    ]
+    statuses = {
+        "ramp-approved": {"status": "approved"},
+        "obstacle-approved": {"status": "approved"},
+        "missing-approved": {"status": "approved"},
+        "unmapped-obstacle": {"status": "pending"},
+        "surface-low": {"status": "false_positive"},
+    }
+    orders = [
+        {"id": "o1", "source_type": "finding", "status": "assigned", "due_date": "2000-01-01"},
+        {"id": "o2", "source_type": "citizen_report", "status": "in_progress", "due_date": "2999-01-01"},
+        {"id": "o3", "source_type": "citizen_report", "status": "completed", "due_date": "2000-01-01"},
+        {"id": "o4", "source_type": "finding", "status": "assigned", "due_date": ""},
+    ]
+    reports = [
+        {"id": "r1", "status": "new"},
+        {"id": "r2", "status": "under_review"},
+        {"id": "r3", "status": "rejected"},
+        {"id": "r4", "status": "work_order_created"},
+    ]
+    monkeypatch.setattr(backend_main, "load_records", lambda: records)
+    monkeypatch.setattr(
+        backend_main,
+        "load_geo_points",
+        lambda: [
+            {"image": "data/expanded_coverage/images/a.jpg"},
+            {"image": "data/expanded_coverage/images/b.jpg"},
+            {"image": "data/expanded_coverage/images/c.jpg"},
+        ],
+    )
+    monkeypatch.setattr(backend_main, "load_statuses", lambda: statuses)
+    monkeypatch.setattr(backend_main, "work_order_rows", lambda: orders)
+    monkeypatch.setattr(backend_main, "citizen_report_rows", lambda: reports)
+
+    result = backend_main.overview(user={"username": "tester", "role": "admin"})
+
+    assert result["frames"] == {"total": 3, "analyzed": 2, "unanalyzed": 1}
+    assert result["findings"] == {
+        "pending": 0,
+        "approved_waiting": 0,
+        "ordered": 2,
+        "eliminated": 0,
+    }
+    assert result["work_orders"] == {"open": 3, "overdue": 1, "completed": 1}
+    assert result["citizen_reports"] == {"new": 1, "under_review": 1, "total": 4}
+
+
+def test_overview_excludes_curb_ramps_and_low_confidence_from_findings(monkeypatch):
+    records = [
+        {
+            "image": "data/expanded_coverage/images/a.jpg",
+            "city": "Düzce",
+            "detections": [
+                {"id": "ramp-approved", "class_id": 0, "class_name": "curb_ramp", "confidence": 0.9},
+                {"id": "obstacle-approved", "class_id": 2, "class_name": "obstacle", "confidence": 0.5},
+                {"id": "missing-approved", "class_id": 1, "class_name": "missing_ramp", "confidence": 0.4},
+                {"id": "obstacle-pending", "class_id": 2, "class_name": "obstacle", "confidence": 0.3},
+                {"id": "surface-eliminated", "class_id": 3, "class_name": "surface_problem", "confidence": 0.3},
+                {"id": "surface-low", "class_id": 3, "class_name": "surface_problem", "confidence": 0.09},
+            ],
+        },
+    ]
+    statuses = {
+        "ramp-approved": {"status": "approved"},
+        "obstacle-approved": {"status": "approved"},
+        "missing-approved": {"status": "approved"},
+        "surface-eliminated": {"status": "false_positive", "reason_code": "wrong_class"},
+        "surface-low": {"status": "false_positive", "reason_code": "wrong_class"},
+    }
+    monkeypatch.setattr(backend_main, "load_records", lambda: records)
+    monkeypatch.setattr(
+        backend_main,
+        "load_geo_points",
+        lambda: [{"image": "data/expanded_coverage/images/a.jpg"}],
+    )
+    monkeypatch.setattr(backend_main, "load_statuses", lambda: statuses)
+    monkeypatch.setattr(
+        backend_main,
+        "work_order_rows",
+        lambda: [{"id": "o1", "source_type": "finding", "status": "assigned", "due_date": ""}],
+    )
+    monkeypatch.setattr(backend_main, "citizen_report_rows", lambda: [])
+
+    result = backend_main.overview(user={"username": "tester", "role": "admin"})
+
+    assert result["findings"] == {
+        "pending": 1,
+        "approved_waiting": 1,
+        "ordered": 1,
+        "eliminated": 1,
+    }
+    assert result["citizen_reports"] == {"new": 0, "under_review": 0, "total": 0}
+
+
+def test_detection_model_is_cached_and_reloaded_when_weights_change(monkeypatch, tmp_path):
+    weights = tmp_path / "best.pt"
+    weights.write_bytes(b"first weights")
+    created = []
+
+    class FakeYOLO:
+        def __init__(self, path):
+            created.append(path)
+
+    monkeypatch.setattr(backend_main, "MODEL_PATH", weights)
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=FakeYOLO))
+    monkeypatch.setattr(backend_main, "_detector_cache", {"key": None, "model": None})
+
+    first = backend_main.load_detection_model()
+    assert backend_main.load_detection_model() is first
+    assert created == [str(weights)]
+
+    weights.write_bytes(b"second weights")
+    stat = weights.stat()
+    os.utime(weights, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000))
+    second = backend_main.load_detection_model()
+
+    assert second is not first
+    assert len(created) == 2
+
+
+def test_geo_points_and_records_deduplicate_shared_mapillary_ids(monkeypatch, tmp_path):
+    image_dir = tmp_path / "data" / "expanded_coverage" / "images"
+    image_dir.mkdir(parents=True)
+    for name in ("duzce-111.jpg", "duzce-222.jpg", "duzce-333.jpg"):
+        (image_dir / name).write_bytes(b"test image")
+    gt_metadata = tmp_path / "gt_metadata.json"
+    gt_metadata.write_text(json.dumps([{
+        "id": "111",
+        "city": "duzce",
+        "filepath": "data/ground_truth_150/images/duzce_111.jpg",
+        "geometry": {"type": "Point", "coordinates": [31.16, 40.85]},
+        "captured_at": RECENT_CAPTURED_AT,
+    }]), encoding="utf-8")
+    expanded_metadata = tmp_path / "expanded_metadata.json"
+    expanded_metadata.write_text(json.dumps([
+        {
+            "id": "111",
+            "city": "Düzce",
+            "district": "Düzce Merkez",
+            "filepath": "data/expanded_coverage/images/duzce-111.jpg",
+            "geometry": {"type": "Point", "coordinates": [31.16, 40.85]},
+            "captured_at": RECENT_CAPTURED_AT,
+        },
+        {
+            "id": "222",
+            "city": "Düzce",
+            "district": "Düzce Merkez",
+            "filepath": "data/expanded_coverage/images/duzce-222.jpg",
+            "geometry": {"type": "Point", "coordinates": [31.17, 40.85]},
+            "captured_at": RECENT_CAPTURED_AT,
+        },
+        {
+            "city": "Düzce",
+            "district": "Düzce Merkez",
+            "filepath": "data/expanded_coverage/images/duzce-333.jpg",
+            "geometry": {"type": "Point", "coordinates": [31.18, 40.85]},
+            "captured_at": RECENT_CAPTURED_AT,
+        },
+    ]), encoding="utf-8")
+    monkeypatch.setattr(backend_main, "ROOT", tmp_path)
+    monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", gt_metadata)
+    monkeypatch.setattr(backend_main, "EXPANDED_METADATA_PATH", expanded_metadata)
+    monkeypatch.setattr(backend_main, "EXPANDED_IMAGE_DIR", image_dir)
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_METADATA_PATH", tmp_path / "missing-place-metadata.json")
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_IMAGE_DIR", tmp_path / "data" / "place_queries" / "images")
+
+    points = backend_main.load_geo_points()
+    assert [point["image"] for point in points] == [
+        "data/ground_truth_150/images/duzce_111.jpg",
+        "data/expanded_coverage/images/duzce-222.jpg",
+        "data/expanded_coverage/images/duzce-333.jpg",
+    ]
+
+    records = backend_main.append_expanded_coverage_records([])
+    assert [record["image"] for record in records] == [
+        "data/expanded_coverage/images/duzce-222.jpg",
+        "data/expanded_coverage/images/duzce-333.jpg",
+    ]
+
+
+def test_run_model_detections_batch_predicts_all_frames_in_one_call(monkeypatch, tmp_path):
+    calls = []
+
+    class Value:
+        def __init__(self, value):
+            self.value = value
+
+        def item(self):
+            return self.value
+
+    class Coordinates:
+        def tolist(self):
+            return [1.0, 2.0, 3.0, 4.0]
+
+    class Box:
+        cls = Value(2)
+        conf = Value(0.9)
+        xyxy = [Coordinates()]
+
+    class FakeDetector:
+        def predict(self, **kwargs):
+            calls.append(kwargs)
+            return [
+                type("Result", (), {"boxes": [Box()]})(),
+                type("Result", (), {"boxes": None})(),
+            ]
+
+    monkeypatch.setattr(backend_main, "MODEL_PATH", tmp_path / "best.pt")
+    first = tmp_path / "a.jpg"
+    second = tmp_path / "b.jpg"
+
+    batched = backend_main.run_model_detections_batch(
+        FakeDetector(), [first, second], 0.1, ["run-a", "run-b"]
+    )
+
+    assert len(calls) == 1
+    assert calls[0]["source"] == [str(first), str(second)]
+    assert calls[0]["batch"] == 2
+    assert [box["id"] for box in batched[0]] == ["a-infer-run-a-0"]
+    assert batched[0][0]["class_name"] == "obstacle"
+    assert batched[1] == []
+
+
+def test_run_model_detections_batch_groups_same_size_images_and_keeps_order(tmp_path):
+    from PIL import Image
+
+    calls = []
+
+    class Value:
+        def __init__(self, value):
+            self.value = value
+
+        def item(self):
+            return self.value
+
+    class Coordinates:
+        def tolist(self):
+            return [1.0, 2.0, 3.0, 4.0]
+
+    class Box:
+        cls = Value(2)
+        conf = Value(0.9)
+        xyxy = [Coordinates()]
+
+    class FakeDetector:
+        def predict(self, **kwargs):
+            calls.append((list(kwargs["source"]), kwargs["batch"]))
+            return [type("Result", (), {"boxes": [Box()]})() for _ in kwargs["source"]]
+
+    wide = tmp_path / "wide.jpg"
+    tall = tmp_path / "tall.jpg"
+    wide2 = tmp_path / "wide2.jpg"
+    Image.new("RGB", (80, 48)).save(wide)
+    Image.new("RGB", (48, 80)).save(tall)
+    Image.new("RGB", (80, 48)).save(wide2)
+
+    batched = backend_main.run_model_detections_batch(
+        FakeDetector(), [wide, tall, wide2], 0.1, ["r0", "r1", "r2"]
+    )
+
+    assert calls == [([str(wide), str(wide2)], 2), ([str(tall)], 1)]
+    assert [[box["id"] for box in boxes] for boxes in batched] == [
+        ["wide-infer-r0-0"],
+        ["tall-infer-r1-0"],
+        ["wide2-infer-r2-0"],
+    ]
+
+
+
+def test_thumbnail_endpoint_creates_scaled_preview_once(monkeypatch, tmp_path):
+    from PIL import Image
+
+    source = tmp_path / "street.jpg"
+    Image.new("RGB", (1024, 576), (40, 120, 110)).save(source)
+    cache_dir = tmp_path / "thumbnails"
+    monkeypatch.setattr(backend_main, "resolve_dataset_image", lambda image: source)
+    monkeypatch.setattr(backend_main, "THUMBNAIL_DIR", cache_dir)
+
+    first = backend_main.thumbnail(
+        "data/expanded_coverage/images/street.jpg", 480, {"username": "tester"}
+    )
+    second = backend_main.thumbnail(
+        "data/expanded_coverage/images/street.jpg", 480, {"username": "tester"}
+    )
+
+    assert first.media_type == "image/jpeg"
+    assert first.path == second.path
+    assert Path(first.path).is_file()
+    with Image.open(first.path) as preview:
+        assert preview.size == (480, 270)
+    assert len(list(cache_dir.iterdir())) == 1
+
+
+def _patch_place_environment(monkeypatch, tmp_path):
+    root = tmp_path
+    boundaries = root / "district_boundaries.json"
+    boundaries.write_text(json.dumps({
+        "Düzce|Düzce Merkez": _square_geometry(31.0, 40.75, 31.35, 40.95),
+        "Düzce|Akçakoca": _square_geometry(31.0, 41.0, 31.3, 41.2),
+    }), encoding="utf-8")
+    place_dir = root / "data" / "place_queries"
+    monkeypatch.setattr(backend_main, "ROOT", root)
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_DIR", place_dir)
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_IMAGE_DIR", place_dir / "images")
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_METADATA_PATH", place_dir / "metadata.json")
+    monkeypatch.setattr(backend_main, "IMAGE_DIR", root / "data" / "ground_truth_150" / "images")
+    monkeypatch.setattr(backend_main, "LABEL_DIR", root / "data" / "ground_truth_150" / "labels")
+    monkeypatch.setattr(backend_main, "EXPANDED_IMAGE_DIR", root / "data" / "expanded_coverage" / "images")
+    (root / "data" / "ground_truth_150" / "images").mkdir(parents=True, exist_ok=True)
+    (root / "data" / "ground_truth_150" / "labels").mkdir(parents=True, exist_ok=True)
+    (root / "data" / "expanded_coverage" / "images").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", root / "missing-gt-metadata.json")
+    monkeypatch.setattr(backend_main, "EXPANDED_METADATA_PATH", root / "missing-expanded-metadata.json")
+    monkeypatch.setattr(backend_main, "DETECTION_PATH", root / "results" / "detections.json")
+    monkeypatch.setattr(backend_main, "INFERENCE_RESULTS_PATH", root / "results" / "inference_results.json")
+    monkeypatch.setattr(backend_main, "THUMBNAIL_DIR", root / "thumbnails")
+    monkeypatch.setattr(backend_main, "DISTRICT_BOUNDARIES_PATH", boundaries)
+    monkeypatch.setattr(backend_main, "_place_search_cache", {})
+    monkeypatch.setattr(backend_main, "_nominatim_throttle", {"last": 0.0})
+    monkeypatch.setattr(backend_main, "wait_for_nominatim_slot", lambda: None)
+    monkeypatch.setattr(backend_main, "AUTH_DB_PATH", root / "users.sqlite3")
+    monkeypatch.setattr(backend_main, "load_statuses", lambda: {})
+
+
+def test_place_search_filters_to_duzce_and_caches_results(monkeypatch, tmp_path):
+    import requests
+
+    _patch_place_environment(monkeypatch, tmp_path)
+    calls = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        calls.append({"url": url, "params": dict(params or {}), "headers": dict(headers or {})})
+        return SimpleNamespace(status_code=200, json=lambda: [
+            {
+                "name": "Düzce Üniversitesi",
+                "display_name": "Düzce Üniversitesi, Düzce Merkez, Düzce, Türkiye",
+                "lat": "40.9047",
+                "lon": "31.1794",
+                "type": "university",
+            },
+            {
+                "name": "Akçakoca Limanı",
+                "display_name": "Akçakoca Limanı, Akçakoca, Düzce, Türkiye",
+                "lat": "41.05",
+                "lon": "31.12",
+                "type": "harbour",
+            },
+            {
+                "name": "Sakarya Köprüsü",
+                "display_name": "Sakarya Köprüsü, Sakarya, Türkiye",
+                "lat": "40.70",
+                "lon": "30.40",
+                "type": "bridge",
+            },
+        ])
+
+    monkeypatch.setattr(backend_main.requests, "get", fake_get)
+
+    result = backend_main.search_places("Düzce Üniversitesi", user={"role": "viewer"})
+    assert result["query"] == "Düzce Üniversitesi"
+    assert [item["name"] for item in result["results"]] == ["Düzce Üniversitesi", "Akçakoca Limanı"]
+    assert result["results"][0]["district"] == "Düzce Merkez"
+    assert result["results"][1]["district"] == "Akçakoca"
+    assert calls[0]["url"] == backend_main.NOMINATIM_SEARCH_URL
+    assert calls[0]["params"]["q"] == "Düzce Üniversitesi"
+    assert calls[0]["params"]["countrycodes"] == "tr"
+    assert calls[0]["params"]["accept-language"] == "tr"
+    assert "DuzceAccessibilityReview" in calls[0]["headers"]["User-Agent"]
+
+    cached = backend_main.search_places("Düzce Üniversitesi", user={"role": "viewer"})
+    assert cached == result
+    assert len(calls) == 1
+
+    monkeypatch.setattr(backend_main.requests, "get", lambda *args, **kwargs: (
+        calls.append({"params": dict(kwargs.get("params") or {})})
+        or SimpleNamespace(status_code=200, json=lambda: [])
+    ))
+    empty = backend_main.search_places("Akçakoca merkez", user={"role": "viewer"})
+    assert empty["results"] == []
+    assert calls[-1]["params"]["q"] == "Akçakoca merkez, Düzce"
+
+    with pytest.raises(HTTPException) as error:
+        backend_main.search_places("a", user={"role": "viewer"})
+    assert error.value.status_code == 422
+    with pytest.raises(HTTPException) as error:
+        backend_main.search_places("   ", user={"role": "viewer"})
+    assert error.value.status_code == 422
+
+    def failing_get(*args, **kwargs):
+        raise requests.RequestException("offline")
+
+    monkeypatch.setattr(backend_main.requests, "get", failing_get)
+    with pytest.raises(HTTPException) as error:
+        backend_main.search_places("Kaynaşlı", user={"role": "viewer"})
+    assert error.value.status_code == 502
+
+
+def test_place_photo_validates_duzce_bounds_token_and_missing_imagery(monkeypatch, tmp_path):
+    _patch_place_environment(monkeypatch, tmp_path)
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "test-token")
+
+    with pytest.raises(HTTPException) as error:
+        backend_main.capture_place_photo(40.70, 30.40, user={"role": "reviewer"})
+    assert error.value.status_code == 422
+
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "")
+    with pytest.raises(HTTPException) as error:
+        backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+    assert error.value.status_code == 503
+
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "test-token")
+    calls = []
+
+    def empty_get(url, params=None, headers=None, timeout=None):
+        calls.append({"url": url, "params": dict(params or {}), "headers": dict(headers or {})})
+        return SimpleNamespace(status_code=200, json=lambda: {"data": []})
+
+    monkeypatch.setattr(backend_main.requests, "get", empty_get)
+    with pytest.raises(HTTPException) as error:
+        backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+    assert error.value.status_code == 404
+    assert len(calls) == len(backend_main.PLACE_PHOTO_SEARCH_RADII_METERS)
+    assert len({call["params"]["bbox"] for call in calls}) == len(calls)
+    assert all(call["url"] == backend_main.MAPILLARY_IMAGES_URL for call in calls)
+    assert calls[0]["headers"]["Authorization"] == "OAuth test-token"
+    assert "geometry" in calls[0]["params"]["fields"]
+
+    monkeypatch.setattr(
+        backend_main.requests,
+        "get",
+        lambda *args, **kwargs: SimpleNamespace(status_code=401, json=lambda: {"error": {}}),
+    )
+    with pytest.raises(HTTPException) as error:
+        backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+    assert error.value.status_code == 503
+
+
+def test_place_photo_downloads_nearest_image_and_integrates_with_dataset(monkeypatch, tmp_path):
+    from PIL import Image
+
+    _patch_place_environment(monkeypatch, tmp_path)
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "test-token")
+    calls = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        calls.append({"url": url, "params": dict(params or {}), "headers": dict(headers or {})})
+        if url == backend_main.MAPILLARY_IMAGES_URL:
+            return SimpleNamespace(status_code=200, json=lambda: {"data": [
+                {
+                    "id": "222",
+                    "geometry": {"type": "Point", "coordinates": [31.1512, 40.8512]},
+                    "thumb_1024_url": "https://example.test/thumb-222.jpg",
+                    "compass_angle": 90,
+                    "captured_at": 1740000000000,
+                    "on_foot": False,
+                },
+                {
+                    "id": "111",
+                    "geometry": {"type": "Point", "coordinates": [31.1502, 40.8502]},
+                    "thumb_1024_url": "https://example.test/thumb-111.jpg",
+                    "compass_angle": 180,
+                    "captured_at": RECENT_CAPTURED_AT,
+                    "on_foot": True,
+                },
+            ]})
+        buffer = io.BytesIO()
+        Image.new("RGB", (64, 40), (30, 110, 100)).save(buffer, format="PNG")
+        return SimpleNamespace(status_code=200, content=buffer.getvalue())
+
+    monkeypatch.setattr(backend_main.requests, "get", fake_get)
+
+    result = backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+
+    assert result["status"] == "added"
+    assert result["added"] is True
+    assert result["already_available"] is False
+    assert result["mapillary_id"] == "111"
+    assert result["image"] == "data/place_queries/images/place-111.jpg"
+    assert result["district"] == "Düzce Merkez"
+    assert result["source"] == backend_main.PLACE_SOURCE_LABEL
+    assert result["latitude"] == 40.8502 and result["longitude"] == 31.1502
+    assert 0 < result["distance_m"] < 100
+    assert result["fallback"] is False
+    assert result["captured_at"] == RECENT_CAPTURED_AT
+    assert result["on_foot"] is True
+    assert len(calls) == 2
+    assert calls[0]["url"] == backend_main.MAPILLARY_IMAGES_URL
+    assert calls[1]["url"] == "https://example.test/thumb-111.jpg"
+    assert calls[1]["headers"]["User-Agent"] == backend_main.HTTP_USER_AGENT
+    assert set(calls[0]["params"]) == {"bbox", "fields", "limit"}
+    assert calls[0]["params"]["limit"] == backend_main.MAPILLARY_RESULT_LIMIT
+
+    image_path = tmp_path / "data" / "place_queries" / "images" / "place-111.jpg"
+    assert image_path.is_file()
+    with Image.open(image_path) as saved:
+        assert saved.format == "JPEG"
+        assert saved.size == (64, 40)
+
+    metadata = json.loads(
+        (tmp_path / "data" / "place_queries" / "metadata.json").read_text(encoding="utf-8")
+    )
+    assert len(metadata) == 1
+    assert metadata[0]["id"] == "111"
+    assert metadata[0]["city"] == "Düzce"
+    assert metadata[0]["district"] == "Düzce Merkez"
+    assert metadata[0]["geometry"]["coordinates"] == [31.1502, 40.8502]
+    assert metadata[0]["query_latitude"] == 40.85
+    assert metadata[0]["source"] == backend_main.PLACE_SOURCE_LABEL
+
+    points = backend_main.load_geo_points()
+    assert len(points) == 1
+    assert points[0]["image"] == "data/place_queries/images/place-111.jpg"
+    assert points[0]["district"] == "Düzce Merkez"
+    assert points[0]["source"] == backend_main.PLACE_SOURCE_LABEL
+    assert points[0]["captured_at"] == RECENT_CAPTURED_AT
+    assert points[0]["latitude"] == 40.8502
+
+    records = backend_main.load_records()
+    assert records == [{
+        "image": "data/place_queries/images/place-111.jpg",
+        "city": "Düzce",
+        "district": "Düzce Merkez",
+        "detections": [],
+        "analysis_status": "not_analyzed",
+    }]
+    assert backend_main.resolve_dataset_image(result["image"]) == image_path.resolve()
+
+    geo_points = backend_main.geo_images(user={"role": "viewer"})
+    assert len(geo_points) == 1
+    assert geo_points[0]["analysis_status"] == "not_analyzed"
+    assert geo_points[0]["problem_count"] == 0
+
+    preview = backend_main.thumbnail(result["image"], 320, {"username": "tester"})
+    assert Path(preview.path).is_file()
+
+    again = backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+    assert again["status"] == "already_available"
+    assert again["added"] is False
+    assert again["already_available"] is True
+    assert again["image"] == "data/place_queries/images/place-111.jpg"
+    assert len(calls) == 2
+    assert calls[-1]["url"] == "https://example.test/thumb-111.jpg"
+    assert len(json.loads(
+        (tmp_path / "data" / "place_queries" / "metadata.json").read_text(encoding="utf-8")
+    )) == 1
+
+
+def test_place_photo_reuses_existing_dataset_frame_without_duplicate(monkeypatch, tmp_path):
+    from PIL import Image
+
+    _patch_place_environment(monkeypatch, tmp_path)
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "test-token")
+    existing_image = tmp_path / "data" / "expanded_coverage" / "images" / "duzce-999.jpg"
+    Image.new("RGB", (32, 24), (10, 20, 30)).save(existing_image)
+    (tmp_path / "expanded_metadata.json").write_text(json.dumps([{
+        "id": "999",
+        "city": "Düzce",
+        "district": "Düzce Merkez",
+        "filepath": "data/expanded_coverage/images/duzce-999.jpg",
+        "geometry": {"type": "Point", "coordinates": [31.1501, 40.8501]},
+        "captured_at": RECENT_CAPTURED_AT,
+    }]), encoding="utf-8")
+    monkeypatch.setattr(backend_main, "EXPANDED_METADATA_PATH", tmp_path / "expanded_metadata.json")
+    downloads = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if url == backend_main.MAPILLARY_IMAGES_URL:
+            return SimpleNamespace(status_code=200, json=lambda: {"data": [{
+                "id": "999",
+                "geometry": {"type": "Point", "coordinates": [31.1501, 40.8501]},
+                "thumb_1024_url": "https://example.test/thumb-999.jpg",
+                "compass_angle": 45,
+                "captured_at": RECENT_CAPTURED_AT,
+                "on_foot": True,
+            }]})
+        downloads.append(url)
+        return SimpleNamespace(status_code=200, content=b"")
+
+    monkeypatch.setattr(backend_main.requests, "get", fake_get)
+
+    result = backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+
+    assert result["status"] == "already_available"
+    assert result["already_available"] is True
+    assert result["image"] == "data/expanded_coverage/images/duzce-999.jpg"
+    assert result["mapillary_id"] == "999"
+    assert result["district"] == "Düzce Merkez"
+    assert downloads == []
+    assert not (tmp_path / "data" / "place_queries").exists()
+
+
+def test_place_photo_deduplicates_nearby_neighbor_frames(monkeypatch, tmp_path):
+    from PIL import Image
+
+    _patch_place_environment(monkeypatch, tmp_path)
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "test-token")
+    downloads = []
+    image_requests = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if url == backend_main.MAPILLARY_IMAGES_URL:
+            image_requests.append(dict(params or {}))
+            frame_id = "555" if len(image_requests) == 1 else "556"
+            coordinates = [31.1502, 40.8502] if frame_id == "555" else [31.15038, 40.85038]
+            return SimpleNamespace(status_code=200, json=lambda: {"data": [{
+                "id": frame_id,
+                "geometry": {"type": "Point", "coordinates": coordinates},
+                "thumb_1024_url": f"https://example.test/thumb-{frame_id}.jpg",
+                "captured_at": RECENT_CAPTURED_AT,
+            }]})
+        downloads.append(url)
+        buffer = io.BytesIO()
+        Image.new("RGB", (40, 30), (20, 120, 90)).save(buffer, format="JPEG")
+        return SimpleNamespace(status_code=200, content=buffer.getvalue())
+
+    monkeypatch.setattr(backend_main.requests, "get", fake_get)
+
+    first = backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+    assert first["added"] is True
+    assert first["image"] == "data/place_queries/images/place-555.jpg"
+    assert downloads == ["https://example.test/thumb-555.jpg"]
+
+    second = backend_main.capture_place_photo(40.851, 31.151, user={"role": "reviewer"})
+    assert second["status"] == "already_available"
+    assert second["mapillary_id"] == "555"
+    assert second["image"] == "data/place_queries/images/place-555.jpg"
+    assert len(image_requests) == 2
+    assert len(downloads) == 1
+    metadata = json.loads(
+        (tmp_path / "data" / "place_queries" / "metadata.json").read_text(encoding="utf-8")
+    )
+    assert [item["id"] for item in metadata] == ["555"]
+
+
+def test_place_photo_reuses_previous_query_for_same_point(monkeypatch, tmp_path):
+    from PIL import Image
+
+    _patch_place_environment(monkeypatch, tmp_path)
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "test-token")
+    downloads = []
+    image_requests = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if url == backend_main.MAPILLARY_IMAGES_URL:
+            image_requests.append(dict(params or {}))
+            if len(image_requests) <= 3:
+                return SimpleNamespace(status_code=200, json=lambda: {"data": [{
+                    "id": "666",
+                    "geometry": {"type": "Point", "coordinates": [31.156, 40.855]},
+                    "thumb_1024_url": "https://example.test/thumb-666.jpg",
+                    "captured_at": RECENT_CAPTURED_AT,
+                    "on_foot": False,
+                }]})
+            return SimpleNamespace(status_code=200, json=lambda: {"data": [{
+                "id": "667",
+                "geometry": {"type": "Point", "coordinates": [31.152, 40.852]},
+                "thumb_1024_url": "https://example.test/thumb-667.jpg",
+            }]})
+        downloads.append(url)
+        buffer = io.BytesIO()
+        Image.new("RGB", (40, 30), (60, 60, 120)).save(buffer, format="JPEG")
+        return SimpleNamespace(status_code=200, content=buffer.getvalue())
+
+    monkeypatch.setattr(backend_main.requests, "get", fake_get)
+
+    first = backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+    assert first["added"] is True
+    assert first["image"] == "data/place_queries/images/place-666.jpg"
+    assert first["fallback"] is True
+
+    second = backend_main.capture_place_photo(40.8502, 31.1501, user={"role": "reviewer"})
+    assert second["status"] == "already_available"
+    assert second["already_available"] is True
+    assert second["mapillary_id"] == "666"
+    assert second["image"] == "data/place_queries/images/place-666.jpg"
+    assert second["fallback"] is True
+    assert len(image_requests) == 3
+    assert len(downloads) == 1
+    metadata = json.loads(
+        (tmp_path / "data" / "place_queries" / "metadata.json").read_text(encoding="utf-8")
+    )
+    assert [item["id"] for item in metadata] == ["666"]
+
+
+def test_place_photo_falls_back_to_wider_radius_and_handles_bad_photo(monkeypatch, tmp_path):
+    _patch_place_environment(monkeypatch, tmp_path)
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "test-token")
+    search_calls = []
+
+    def get_with_fallback(url, params=None, headers=None, timeout=None):
+        if url == backend_main.MAPILLARY_IMAGES_URL:
+            search_calls.append(dict(params or {}))
+            if len(search_calls) == 1:
+                return SimpleNamespace(status_code=200, json=lambda: {"data": []})
+            return SimpleNamespace(status_code=200, json=lambda: {"data": [{
+                "id": "333",
+                "geometry": {"type": "Point", "coordinates": [31.156, 40.855]},
+                "thumb_1024_url": "https://example.test/thumb-333.jpg",
+            }]})
+        return SimpleNamespace(status_code=200, content=b"not-an-image")
+
+    monkeypatch.setattr(backend_main.requests, "get", get_with_fallback)
+
+    with pytest.raises(HTTPException) as error:
+        backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+    assert error.value.status_code == 502
+    assert len(search_calls) == len(backend_main.PLACE_PHOTO_SEARCH_RADII_METERS)
+    assert not (tmp_path / "data" / "place_queries" / "metadata.json").exists()
+
+    monkeypatch.setattr(
+        backend_main.requests,
+        "get",
+        lambda *args, **kwargs: SimpleNamespace(status_code=500, json=lambda: {}),
+    )
+    with pytest.raises(HTTPException) as error:
+        backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+    assert error.value.status_code == 502
+
+
+def test_place_photo_reports_far_fallback_honestly(monkeypatch, tmp_path):
+    from PIL import Image
+
+    _patch_place_environment(monkeypatch, tmp_path)
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "test-token")
+    search_calls = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if url == backend_main.MAPILLARY_IMAGES_URL:
+            search_calls.append(dict(params or {}))
+            if len(search_calls) == 1:
+                return SimpleNamespace(status_code=200, json=lambda: {"data": []})
+            return SimpleNamespace(status_code=200, json=lambda: {"data": [{
+                "id": "444",
+                "geometry": {"type": "Point", "coordinates": [31.156, 40.855]},
+                "thumb_1024_url": "https://example.test/thumb-444.jpg",
+            }]})
+        buffer = io.BytesIO()
+        Image.new("RGB", (48, 32), (90, 90, 90)).save(buffer, format="JPEG")
+        return SimpleNamespace(status_code=200, content=buffer.getvalue())
+
+    monkeypatch.setattr(backend_main.requests, "get", fake_get)
+
+    result = backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+    assert len(search_calls) == len(backend_main.PLACE_PHOTO_SEARCH_RADII_METERS)
+    assert result["status"] == "added"
+    assert result["mapillary_id"] == "444"
+    assert result["fallback"] is True
+    assert 700 < result["distance_m"] < 900
+
+
+def test_citizen_report_tracking_code_and_public_nearby_check(monkeypatch, tmp_path):
+    from PIL import Image
+
+    database = tmp_path / "users.sqlite3"
+    photo_dir = tmp_path / "citizen_photos"
+    monkeypatch.setattr(backend_main, "AUTH_DB_PATH", database)
+    monkeypatch.setattr(backend_main, "CITIZEN_PHOTO_DIR", photo_dir)
+    monkeypatch.setattr(backend_main, "_citizen_report_attempts", {})
+    monkeypatch.setattr(backend_main, "CITIZEN_REPORTS_PER_HOUR", 20)
+    monkeypatch.setattr(backend_main, "load_geo_points", lambda: [
+        {"image": "data/expanded_coverage/images/near.jpg", "latitude": 40.8406, "longitude": 31.1600},
+        {"image": "data/expanded_coverage/images/far.jpg", "latitude": 40.95, "longitude": 31.30},
+    ])
+    backend_main.create_local_user("reviewer1", "secure-test-password", "reviewer")
+    user = {"id": 1, "username": "reviewer1", "role": "reviewer"}
+    image_buffer = io.BytesIO()
+    Image.new("RGB", (4, 3), color="blue").save(image_buffer, format="PNG")
+    photo_data = "data:image/png;base64," + base64.b64encode(image_buffer.getvalue()).decode("ascii")
+
+    def submit(category, description, latitude, longitude):
+        payload = backend_main.CitizenReportRequest(
+            category=category,
+            description=description,
+            latitude=latitude,
+            longitude=longitude,
+            photo_data=photo_data,
+        )
+        return backend_main.create_citizen_report(
+            payload,
+            SimpleNamespace(client=SimpleNamespace(host="192.0.2.10")),
+        )
+
+    near_report = submit("obstacle", "Kaldırımda geçişi kapatan engel var.", 40.84, 31.16)
+    neighbor_report = submit("missing_ramp", "Kaldırımda rampa eksik görünüyor.", 40.8402, 31.1601)
+    submit("other", "Uzak bir noktada erişim sorunu var.", 40.90, 31.30)
+    rejected_report = submit("surface_problem", "Bozuk yüzey olduğu bildirildi.", 40.8401, 31.16005)
+
+    code = near_report["tracking_code"]
+    assert len(code) == 8
+    assert set(code) <= set(backend_main.TRACKING_CODE_ALPHABET)
+    assert len({near_report["tracking_code"], neighbor_report["tracking_code"], rejected_report["tracking_code"]}) == 3
+
+    tracked = backend_main.track_citizen_report(f" {code[:4].lower()}-{code[4:].lower()} ")
+    assert set(tracked) == {
+        "tracking_code",
+        "tracking_code_display",
+        "category",
+        "status",
+        "work_order_status",
+        "created_at",
+        "updated_at",
+    }
+    assert tracked["tracking_code"] == code
+    assert tracked["tracking_code_display"] == f"{code[:4]}-{code[4:]}"
+    assert tracked["category"] == "obstacle"
+    assert tracked["status"] == "new"
+    assert tracked["work_order_status"] is None
+
+    used_codes = {row["tracking_code"] for row in backend_main.citizen_report_rows()}
+    unused_code = next(
+        letter * 8 for letter in backend_main.TRACKING_CODE_ALPHABET if letter * 8 not in used_codes
+    )
+    for bad_code in ("ABCD", unused_code):
+        with pytest.raises(HTTPException) as error:
+            backend_main.track_citizen_report(bad_code)
+        assert error.value.status_code == 404
+
+    backend_main.update_citizen_report(
+        near_report["id"],
+        backend_main.CitizenReportStatusRequest(status="under_review"),
+        user=user,
+    )
+    assert backend_main.track_citizen_report(code)["status"] == "under_review"
+
+    backend_main.update_citizen_report(
+        rejected_report["id"],
+        backend_main.CitizenReportStatusRequest(status="rejected"),
+        user=user,
+    )
+
+    order = backend_main.create_work_order(
+        near_report["id"],
+        backend_main.WorkOrderCreateRequest(department="Fen İşleri"),
+        user=user,
+    )
+    tracked_after_order = backend_main.track_citizen_report(code)
+    assert tracked_after_order["status"] == "work_order_created"
+    assert tracked_after_order["work_order_status"] == "assigned"
+
+    completed = backend_main.update_work_order(
+        order["id"],
+        backend_main.WorkOrderUpdateRequest(status="completed", resolution_note="Engel kaldırıldı."),
+        user=user,
+    )
+    tracked_after_completion = backend_main.track_citizen_report(code)
+    assert tracked_after_completion["status"] == "work_order_created"
+    assert tracked_after_completion["work_order_status"] == "completed"
+    assert tracked_after_completion["updated_at"] == completed["updated_at"]
+    rows = {row["id"]: row for row in backend_main.citizen_report_rows()}
+    assert rows[near_report["id"]]["tracking_code"] == code
+
+    nearby = backend_main.nearby_citizen_reports(40.84, 31.16)
+    assert nearby["radius_m"] == 75.0
+    assert nearby["frame_radius_m"] == 75.0
+    assert nearby["report_count"] == 2
+    assert [item["category"] for item in nearby["reports"]] == ["obstacle", "missing_ramp"]
+    assert nearby["reports"][0]["status"] == "work_order_created"
+    assert nearby["reports"][0]["work_order_status"] == "completed"
+    assert nearby["reports"][0]["distance_m"] == 0
+    assert 20 < nearby["reports"][1]["distance_m"] < 30
+    assert set(nearby["reports"][0]) == {"category", "status", "work_order_status", "distance_m", "created_at"}
+    assert nearby["frames"]["count"] == 1
+    assert 60 < nearby["frames"]["nearest_m"] < 75
+
+    empty = backend_main.nearby_citizen_reports(40.70, 31.00)
+    assert empty["report_count"] == 0
+    assert empty["reports"] == []
+    assert empty["frames"] == {"count": 0, "nearest_m": None}
+
+
+def test_citizen_report_work_order_verification_uses_report_photo_as_before(monkeypatch, tmp_path):
+    from PIL import Image
+
+    _patch_place_environment(monkeypatch, tmp_path)
+    database = tmp_path / "users.sqlite3"
+    photo_dir = tmp_path / "citizen_photos"
+    monkeypatch.setattr(backend_main, "AUTH_DB_PATH", database)
+    monkeypatch.setattr(backend_main, "CITIZEN_PHOTO_DIR", photo_dir)
+    monkeypatch.setattr(backend_main, "_citizen_report_attempts", {})
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "test-token")
+    monkeypatch.setattr(backend_main, "load_records", lambda: [])
+    backend_main.create_local_user("reviewer1", "secure-test-password", "reviewer")
+    user = {"id": 1, "username": "reviewer1", "role": "reviewer"}
+
+    image_buffer = io.BytesIO()
+    Image.new("RGB", (4, 3), color="blue").save(image_buffer, format="PNG")
+    photo_data = "data:image/png;base64," + base64.b64encode(image_buffer.getvalue()).decode("ascii")
+    public_report = backend_main.create_citizen_report(
+        backend_main.CitizenReportRequest(
+            category="missing_ramp",
+            description="Kaldırımda rampa eksik, tekerlekli sandalye geçemiyor.",
+            latitude=40.84,
+            longitude=31.16,
+            photo_data=photo_data,
+        ),
+        SimpleNamespace(client=SimpleNamespace(host="192.0.2.21")),
+    )
+    report_id = public_report["id"]
+    backend_main.update_citizen_report(
+        report_id,
+        backend_main.CitizenReportStatusRequest(status="under_review"),
+        user=user,
+    )
+    order = backend_main.create_work_order(
+        report_id,
+        backend_main.WorkOrderCreateRequest(department="Fen İşleri"),
+        user=user,
+    )
+    order_id = order["id"]
+    downloads = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if url == backend_main.MAPILLARY_IMAGES_URL:
+            return SimpleNamespace(status_code=200, json=lambda: {"data": [{
+                "id": "900",
+                "geometry": {"type": "Point", "coordinates": [31.1602, 40.8402]},
+                "thumb_1024_url": "https://example.test/thumb-900.jpg",
+                "compass_angle": 45,
+                "captured_at": 1552581385067,
+                "on_foot": True,
+            }]})
+        downloads.append(url)
+        buffer = io.BytesIO()
+        Image.new("RGB", (48, 32), (20, 120, 90)).save(buffer, format="PNG")
+        return SimpleNamespace(status_code=200, content=buffer.getvalue())
+
+    monkeypatch.setattr(backend_main.requests, "get", fake_get)
+
+    with pytest.raises(HTTPException) as error:
+        backend_main.start_work_order_verification(order_id, user=user)
+    assert error.value.status_code == 409
+
+    backend_main.update_work_order(
+        order_id,
+        backend_main.WorkOrderUpdateRequest(status="completed", resolution_note="Rampa beton dökülerek yapıldı."),
+        user=user,
+    )
+    verification = backend_main.start_work_order_verification(order_id, user=user)
+    assert verification["mapillary_id"] == "900"
+    assert verification["image"] == "data/place_queries/images/place-900.jpg"
+    assert verification["verdict"] == ""
+    assert verification["captured_after_work"] is False
+    assert 25 < verification["distance_m"] < 31
+    assert verification["captured_at"] == 1552581385067
+    assert verification["before"] == {
+        "kind": "citizen_photo",
+        "image": "",
+        "report_id": report_id,
+        "photo_available": True,
+        "captured_at": public_report["created_at"] * 1000,
+    }
+    assert downloads == ["https://example.test/thumb-900.jpg"]
+    assert (tmp_path / "data" / "place_queries" / "images" / "place-900.jpg").is_file()
+    metadata = json.loads(
+        (tmp_path / "data" / "place_queries" / "metadata.json").read_text(encoding="utf-8")
+    )
+    assert [item["id"] for item in metadata] == ["900"]
+    assert metadata[0]["source"] == backend_main.VERIFICATION_SOURCE_LABEL
+    assert metadata[0]["work_order_id"] == order_id
+    assert metadata[0]["query_latitude"] == 40.84
+    assert metadata[0]["query_longitude"] == 31.16
+
+    decided = backend_main.decide_work_order_verification(
+        order_id,
+        backend_main.WorkOrderVerificationRequest(verdict="resolved", note="Rampa yerinde, geçiş açık."),
+        user=user,
+    )
+    assert decided["verdict"] == "resolved"
+    assert decided["status"] == "completed"
+    order_row = backend_main.work_order_by_id(order_id)
+    assert order_row["status"] == "completed"
+    assert order_row["verification"]["verdict"] == "resolved"
+    assert order_row["verification"]["note"] == "Rampa yerinde, geçiş açık."
+    assert order_row["verification"]["decided_at"] == decided["updated_at"]
+    with sqlite3.connect(database) as connection:
+        events = connection.execute(
+            "SELECT old_status, new_status, note FROM work_order_events WHERE work_order_id = ? ORDER BY id",
+            (order_id,),
+        ).fetchall()
+    assert events[-1] == ("completed", "completed", "Çözüm doğrulaması: sorun giderildi — Rampa yerinde, geçiş açık.")
+    tracked = backend_main.track_citizen_report(public_report["tracking_code"])
+    assert tracked["status"] == "work_order_created"
+    assert tracked["work_order_status"] == "completed"
+
+
+def test_finding_work_order_solution_verification_prefers_after_work_photo(monkeypatch, tmp_path):
+    from PIL import Image
+
+    _patch_place_environment(monkeypatch, tmp_path)
+    database = tmp_path / "users.sqlite3"
+    monkeypatch.setattr(backend_main, "AUTH_DB_PATH", database)
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "test-token")
+    backend_main.create_local_user("reviewer1", "secure-test-password", "reviewer")
+    user = {"id": 1, "username": "reviewer1", "role": "reviewer"}
+
+    original_captured_at = RECENT_CAPTURED_AT
+    expanded_metadata = tmp_path / "expanded-metadata.json"
+    expanded_metadata.write_text(json.dumps([{
+        "id": "777",
+        "city": "Düzce",
+        "district": "Düzce Merkez",
+        "filepath": "data/expanded_coverage/images/duzce-777.jpg",
+        "geometry": {"type": "Point", "coordinates": [31.15, 40.85]},
+        "captured_at": original_captured_at,
+    }]), encoding="utf-8")
+    monkeypatch.setattr(backend_main, "EXPANDED_METADATA_PATH", expanded_metadata)
+    Image.new("RGB", (32, 24), (70, 70, 70)).save(
+        tmp_path / "data" / "expanded_coverage" / "images" / "duzce-777.jpg",
+        format="JPEG",
+    )
+    record = {
+        "image": "data/expanded_coverage/images/duzce-777.jpg",
+        "city": "Düzce",
+        "detections": [{
+            "id": "obstacle-1",
+            "class_id": 2,
+            "class_name": "obstacle",
+            "confidence": 0.9,
+            "bbox": [0, 0, 10, 10],
+        }],
+    }
+    monkeypatch.setattr(backend_main, "load_records", lambda: [record])
+    monkeypatch.setattr(backend_main, "load_statuses", lambda: {"obstacle-1": {"status": "approved"}})
+
+    order = backend_main.create_finding_work_order(
+        "obstacle-1",
+        backend_main.WorkOrderCreateRequest(department="Fen İşleri"),
+        user=user,
+    )
+    order_id = order["id"]
+
+    def mapillary_item(photo_id, coordinates, captured_at):
+        return {
+            "id": photo_id,
+            "geometry": {"type": "Point", "coordinates": coordinates},
+            "thumb_1024_url": f"https://example.test/thumb-{photo_id}.jpg",
+            "compass_angle": 10,
+            "captured_at": captured_at,
+            "on_foot": False,
+        }
+
+    def build_items(include_after_work=False, only_original=False):
+        items = [
+            mapillary_item("777", [31.15, 40.85], original_captured_at),
+            mapillary_item("778", [31.15002, 40.85002], original_captured_at + 36000),
+            mapillary_item("779", [31.15030, 40.85030], original_captured_at),
+        ]
+        if include_after_work:
+            items.append(mapillary_item("781", [31.15050, 40.85050], 1900000000000))
+        if only_original:
+            return [items[0]]
+        return items
+
+    downloads = []
+    chart = {"items": build_items()}
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if url == backend_main.MAPILLARY_IMAGES_URL:
+            return SimpleNamespace(status_code=200, json=lambda: {"data": chart["items"]})
+        downloads.append(url)
+        buffer = io.BytesIO()
+        Image.new("RGB", (48, 32), (20, 120, 90)).save(buffer, format="PNG")
+        return SimpleNamespace(status_code=200, content=buffer.getvalue())
+
+    monkeypatch.setattr(backend_main.requests, "get", fake_get)
+
+    with pytest.raises(HTTPException) as error:
+        backend_main.start_work_order_verification(order_id, user=user)
+    assert error.value.status_code == 409
+
+    completed = backend_main.update_work_order(
+        order_id,
+        backend_main.WorkOrderUpdateRequest(
+            status="completed",
+            resolution_note="Kaldırım kenarındaki engel kaldırıldı.",
+        ),
+        user=user,
+    )
+    assert completed["completed_at"] is not None
+
+    first = backend_main.start_work_order_verification(order_id, user=user)
+    assert first["mapillary_id"] == "779"
+    assert first["image"] == "data/place_queries/images/place-779.jpg"
+    assert first["captured_after_work"] is False
+    assert 40 < first["distance_m"] < 44
+    assert first["before"] == {
+        "kind": "finding_frame",
+        "image": "data/expanded_coverage/images/duzce-777.jpg",
+        "report_id": None,
+        "photo_available": True,
+        "captured_at": original_captured_at,
+    }
+    assert downloads == ["https://example.test/thumb-779.jpg"]
+    metadata = json.loads(
+        (tmp_path / "data" / "place_queries" / "metadata.json").read_text(encoding="utf-8")
+    )
+    assert [item["id"] for item in metadata] == ["779"]
+    assert metadata[0]["source"] == backend_main.VERIFICATION_SOURCE_LABEL
+    assert metadata[0]["work_order_id"] == order_id
+
+    decided = backend_main.decide_work_order_verification(
+        order_id,
+        backend_main.WorkOrderVerificationRequest(verdict="resolved", note="Engel kaldırılmış."),
+        user=user,
+    )
+    assert decided["status"] == "completed"
+    row = backend_main.work_order_by_id(order_id)
+    assert row["status"] == "completed"
+    assert row["verification"]["verdict"] == "resolved"
+    csv_text = backend_main.export_work_orders_csv(status="completed", user=user).body.decode("utf-8-sig")
+    assert "Çözüm doğrulaması" in csv_text
+    assert "Sorun giderildi" in csv_text
+    with sqlite3.connect(database) as connection:
+        event_total = connection.execute(
+            "SELECT COUNT(*) FROM work_order_events WHERE work_order_id = ?",
+            (order_id,),
+        ).fetchone()[0]
+    assert event_total == 3
+
+    chart["items"] = build_items(include_after_work=True)
+    second = backend_main.start_work_order_verification(order_id, user=user)
+    assert second["mapillary_id"] == "781"
+    assert second["captured_after_work"] is True
+    assert second["image"] == "data/place_queries/images/place-781.jpg"
+    assert 68 < second["distance_m"] < 72
+    assert downloads[-1] == "https://example.test/thumb-781.jpg"
+
+    reopened = backend_main.decide_work_order_verification(
+        order_id,
+        backend_main.WorkOrderVerificationRequest(verdict="ongoing", note="Engel hâlâ duruyor."),
+        user=user,
+    )
+    assert reopened["status"] == "in_progress"
+    row = backend_main.work_order_by_id(order_id)
+    assert row["status"] == "in_progress"
+    assert row["completed_at"] is None
+    assert row["verification"]["verdict"] == "ongoing"
+    with sqlite3.connect(database) as connection:
+        events = connection.execute(
+            "SELECT old_status, new_status, note FROM work_order_events WHERE work_order_id = ? ORDER BY id",
+            (order_id,),
+        ).fetchall()
+    assert len(events) == 4
+    assert events[-1] == ("completed", "in_progress", "Çözüm doğrulaması: sorun devam ediyor — Engel hâlâ duruyor.")
+
+    with pytest.raises(HTTPException) as error:
+        backend_main.decide_work_order_verification(
+            order_id,
+            backend_main.WorkOrderVerificationRequest(verdict="resolved"),
+            user=user,
+        )
+    assert error.value.status_code == 409
+    with pytest.raises(HTTPException) as error:
+        backend_main.start_work_order_verification(order_id, user=user)
+    assert error.value.status_code == 409
+
+    backend_main.update_work_order(
+        order_id,
+        backend_main.WorkOrderUpdateRequest(status="completed", resolution_note="Engel yeniden kaldırıldı."),
+        user=user,
+    )
+    with pytest.raises(HTTPException) as error:
+        backend_main.decide_work_order_verification(
+            order_id,
+            backend_main.WorkOrderVerificationRequest(verdict="resolved"),
+            user=user,
+        )
+    assert error.value.status_code == 409
+    assert "zaten değerlendirildi" in error.value.detail
+
+    chart["items"] = build_items(only_original=True)
+    with pytest.raises(HTTPException) as error:
+        backend_main.start_work_order_verification(order_id, user=user)
+    assert error.value.status_code == 404
+    assert "başka Mapillary sokak fotoğrafı bulunamadı" in error.value.detail
+
+
+
+def test_dataset_records_and_geo_points_hide_old_or_undated_frames(monkeypatch, tmp_path):
+    image_dir = tmp_path / "data" / "expanded_coverage" / "images"
+    image_dir.mkdir(parents=True)
+    for name in ("recent.jpg", "old.jpg", "undated.jpg"):
+        (image_dir / name).write_bytes(b"test image")
+    metadata = tmp_path / "expanded_metadata.json"
+    metadata.write_text(json.dumps([
+        {
+            "id": "recent",
+            "city": "Düzce",
+            "district": "Düzce Merkez",
+            "filepath": "data/expanded_coverage/images/recent.jpg",
+            "geometry": {"type": "Point", "coordinates": [31.16, 40.84]},
+            "captured_at": RECENT_CAPTURED_AT,
+        },
+        {
+            "id": "old",
+            "city": "Düzce",
+            "district": "Düzce Merkez",
+            "filepath": "data/expanded_coverage/images/old.jpg",
+            "geometry": {"type": "Point", "coordinates": [31.17, 40.84]},
+            "captured_at": 1552579027495,
+        },
+        {
+            "id": "undated",
+            "city": "Düzce",
+            "district": "Düzce Merkez",
+            "filepath": "data/expanded_coverage/images/undated.jpg",
+            "geometry": {"type": "Point", "coordinates": [31.18, 40.84]},
+        },
+    ]), encoding="utf-8")
+    detections_path = tmp_path / "results" / "detections.json"
+    detections_path.parent.mkdir(parents=True)
+    detections_path.write_text(json.dumps([
+        {
+            "image": f"data/expanded_coverage/images/{name}",
+            "city": "Düzce",
+            "detections": [],
+        }
+        for name in ("recent.jpg", "old.jpg", "undated.jpg")
+    ]), encoding="utf-8")
+    monkeypatch.setattr(backend_main, "ROOT", tmp_path)
+    monkeypatch.setattr(backend_main, "EXPANDED_IMAGE_DIR", image_dir)
+    monkeypatch.setattr(backend_main, "EXPANDED_METADATA_PATH", metadata)
+    monkeypatch.setattr(backend_main, "IMAGE_METADATA_PATH", tmp_path / "missing-gt.json")
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_METADATA_PATH", tmp_path / "missing-place.json")
+    monkeypatch.setattr(backend_main, "PLACE_QUERY_IMAGE_DIR", tmp_path / "data" / "place_queries" / "images")
+    monkeypatch.setattr(backend_main, "DETECTION_PATH", detections_path)
+    monkeypatch.setattr(backend_main, "AUTH_DB_PATH", tmp_path / "users.sqlite3")
+    monkeypatch.setattr(backend_main, "load_statuses", lambda: {})
+
+    records = backend_main.load_records()
+    assert [record["image"] for record in records] == ["data/expanded_coverage/images/recent.jpg"]
+
+    points = backend_main.load_geo_points()
+    assert [point["image"] for point in points] == ["data/expanded_coverage/images/recent.jpg"]
+
+
+def test_place_photo_prefers_recent_frame_over_closer_old_frame(monkeypatch, tmp_path):
+    from PIL import Image
+
+    _patch_place_environment(monkeypatch, tmp_path)
+    monkeypatch.setattr(backend_main, "mapillary_access_token", lambda: "test-token")
+    recent_captured = RECENT_CAPTURED_AT + 3 * 3600 * 1000
+    requested = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if url == backend_main.MAPILLARY_IMAGES_URL:
+            requested.append(dict(params or {}))
+            return SimpleNamespace(status_code=200, json=lambda: {"data": [
+                {
+                    "id": "501",
+                    "geometry": {"type": "Point", "coordinates": [31.1502, 40.8502]},
+                    "thumb_1024_url": "https://example.test/thumb-501.jpg",
+                    "captured_at": 1552579027495,
+                    "on_foot": True,
+                },
+                {
+                    "id": "502",
+                    "geometry": {"type": "Point", "coordinates": [31.1520, 40.8520]},
+                    "thumb_1024_url": "https://example.test/thumb-502.jpg",
+                    "captured_at": recent_captured,
+                    "on_foot": False,
+                },
+            ]})
+        buffer = io.BytesIO()
+        Image.new("RGB", (20, 20), (40, 80, 120)).save(buffer, format="JPEG")
+        return SimpleNamespace(status_code=200, content=buffer.getvalue())
+
+    monkeypatch.setattr(backend_main.requests, "get", fake_get)
+    result = backend_main.capture_place_photo(40.85, 31.15, user={"role": "reviewer"})
+
+    assert result["mapillary_id"] == "502"
+    assert result["image"] == "data/place_queries/images/place-502.jpg"
+    assert result["captured_at"] == recent_captured
+    assert result["target_capture_year"] == 2026
+    assert result["capture_year_ok"] is False
+    assert len(requested) == 2
+
+    metadata = json.loads(
+        (tmp_path / "data" / "place_queries" / "metadata.json").read_text(encoding="utf-8")
+    )
+    assert [item["id"] for item in metadata] == ["502"]
+
+
+def test_verification_candidate_key_prefers_after_work_then_newest_capture_then_distance():
+    completed_at = 1790000000000
+    after_work = {"distance_m": 60.0, "captured_at": completed_at + 1000, "on_foot": False}
+    target_year = {"distance_m": 80.0, "captured_at": 1768000000000, "on_foot": False}
+    before_work = {"distance_m": 12.0, "captured_at": RECENT_CAPTURED_AT, "on_foot": True}
+    key = backend_main.verification_candidate_key
+    assert key(after_work, completed_at) < key(target_year, completed_at)
+    assert key(target_year, completed_at) < key(before_work, completed_at)
+    assert backend_main.is_target_year_capture(1768000000000) is True
+    assert backend_main.is_target_year_capture(RECENT_CAPTURED_AT) is False
+    assert backend_main.is_recent_capture(RECENT_CAPTURED_AT) is True
+    assert backend_main.is_recent_capture(1552579027495) is False
+    assert backend_main.is_recent_capture(None) is False

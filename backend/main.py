@@ -5,25 +5,31 @@ import hashlib
 import hmac
 import io
 import json
+import math
 import os
 import re
 import secrets
 import sqlite3
+import tempfile
 import threading
 import time
 import uuid
-from collections import deque
+from collections import Counter, defaultdict, deque
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
+import requests
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from PIL import Image
+from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
 
 ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
 IMAGE_DIR = ROOT / "data" / "ground_truth_150" / "images"
 LABEL_DIR = ROOT / "data" / "ground_truth_150" / "labels"
 EXPANDED_IMAGE_DIR = ROOT / "data" / "expanded_coverage" / "images"
@@ -33,10 +39,55 @@ INFERENCE_RESULTS_PATH = ROOT / "results" / "inference_results.json"
 FINE_TUNE_METRICS_PATH = ROOT / "results" / "fine_tune_metrics.json"
 IMAGE_METADATA_PATH = ROOT / "data" / "ground_truth_150" / "metadata.json"
 EXPANDED_METADATA_PATH = ROOT / "data" / "expanded_coverage" / "metadata.json"
+DISTRICT_BOUNDARIES_PATH = ROOT / "data" / "expanded_coverage" / "district_boundaries.json"
+DUZCE_DISTRICT_ORDER = (
+    "Düzce Merkez",
+    "Akçakoca",
+    "Cumayeri",
+    "Çilimli",
+    "Gölyaka",
+    "Gümüşova",
+    "Kaynaşlı",
+    "Yığılca",
+)
 AUTH_DB_PATH = ROOT / "results" / "accessibility_users.sqlite3"
 CITIZEN_PHOTO_DIR = ROOT / "data" / "citizen_reports" / "photos"
+PLACE_QUERY_DIR = ROOT / "data" / "place_queries"
+PLACE_QUERY_IMAGE_DIR = PLACE_QUERY_DIR / "images"
+PLACE_QUERY_METADATA_PATH = PLACE_QUERY_DIR / "metadata.json"
 MODEL_PATH = ROOT / "runs" / "train" / "accessibility_finetune" / "weights" / "best.pt"
 FRONTEND_DIR = ROOT / "frontend"
+THUMBNAIL_DIR = Path(tempfile.gettempdir()) / "duzce-erisebilirlik-thumbnails"
+NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
+MAPILLARY_IMAGES_URL = "https://graph.mapillary.com/images"
+HTTP_USER_AGENT = "DuzceAccessibilityReview/1.0 (student prototype)"
+PLACE_SOURCE_LABEL = "Mapillary (konum sorgusu)"
+VERIFICATION_SOURCE_LABEL = "Mapillary (çözüm doğrulaması)"
+TARGET_CAPTURE_YEAR = 2026
+TARGET_CAPTURE_CUTOFF_MS = int(
+    datetime(TARGET_CAPTURE_YEAR, 1, 1, tzinfo=timezone(timedelta(hours=3))).timestamp() * 1000
+)
+# Mapillary'de Düzce için 2026 karesi yok; gösterilebilecek en güncel kareler 2025-07-18 tarihli.
+RECENT_CAPTURE_CUTOFF_MS = int(
+    datetime(2025, 1, 1, tzinfo=timezone(timedelta(hours=3))).timestamp() * 1000
+)
+PLACE_SEARCH_RESULT_LIMIT = 5
+PLACE_PHOTO_SEARCH_RADII_METERS = (150, 600, 1500, 2500)
+PLACE_PHOTO_NEARBY_DISTANCE_METERS = 500
+PLACE_PHOTO_DUPLICATE_DISTANCE_METERS = 40.0
+PLACE_QUERY_DUPLICATE_DISTANCE_METERS = 60.0
+VERIFICATION_MIN_ORIGINAL_DISTANCE_METERS = 10.0
+VERIFICATION_SAME_CAPTURE_WINDOW_MS = 6 * 60 * 60 * 1000
+MAPILLARY_RESULT_LIMIT = 2000
+TRACKING_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+TRACKING_CODE_LENGTH = 8
+NEARBY_REPORT_RADIUS_METERS = 75.0
+NEARBY_FRAME_RADIUS_METERS = 75.0
+NEARBY_REPORT_LIMIT = 3
+DUZCE_FALLBACK_BOUNDS = (30.75, 40.60, 31.88, 41.14)
+NOMINATIM_MIN_INTERVAL_SECONDS = 1.1
+PLACE_SEARCH_CACHE_SECONDS = 600
+PLACE_SEARCH_CACHE_LIMIT = 200
 
 CLASS_NAMES = {
     0: "curb_ramp",
@@ -177,6 +228,52 @@ class WorkOrderUpdateRequest(BaseModel):
     due_date: str | None = Field(default=None, pattern=r"^$|^\d{4}-\d{2}-\d{2}$")
 
 
+class WorkOrderVerificationRequest(BaseModel):
+    verdict: Literal["resolved", "ongoing"]
+    note: str = Field(default="", max_length=1000)
+
+
+def generate_tracking_code():
+    return "".join(secrets.choice(TRACKING_CODE_ALPHABET) for _ in range(TRACKING_CODE_LENGTH))
+
+
+def normalize_tracking_code(value):
+    return re.sub(r"[^A-Za-z0-9]", "", str(value or "")).upper()
+
+
+def format_tracking_code(code):
+    code = str(code or "")
+    if len(code) != TRACKING_CODE_LENGTH:
+        return code
+    return f"{code[:4]}-{code[4:]}"
+
+
+def backfill_tracking_codes(connection):
+    missing = [
+        row[0]
+        for row in connection.execute(
+            "SELECT id FROM citizen_reports WHERE tracking_code = ''"
+        ).fetchall()
+    ]
+    if not missing:
+        return
+    used = {
+        row[0]
+        for row in connection.execute(
+            "SELECT tracking_code FROM citizen_reports WHERE tracking_code != ''"
+        ).fetchall()
+    }
+    for report_id in missing:
+        code = generate_tracking_code()
+        while code in used:
+            code = generate_tracking_code()
+        used.add(code)
+        connection.execute(
+            "UPDATE citizen_reports SET tracking_code = ? WHERE id = ?",
+            (code, report_id),
+        )
+
+
 def init_auth_db():
     AUTH_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(AUTH_DB_PATH) as connection:
@@ -204,6 +301,7 @@ def init_auth_db():
                 longitude REAL NOT NULL,
                 photo_name TEXT NOT NULL DEFAULT '',
                 photo_deleted_at INTEGER,
+                tracking_code TEXT NOT NULL DEFAULT '',
                 status TEXT NOT NULL CHECK (
                     status IN ('new', 'under_review', 'work_order_created', 'rejected')
                 ),
@@ -231,6 +329,7 @@ def init_auth_db():
                     priority IN ('normal', 'urgent')
                 ),
                 due_date TEXT NOT NULL DEFAULT '',
+                completed_at INTEGER,
                 created_by INTEGER NOT NULL REFERENCES users(id),
                 updated_by INTEGER NOT NULL REFERENCES users(id),
                 created_at INTEGER NOT NULL,
@@ -247,6 +346,25 @@ def init_auth_db():
                 note TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS work_order_verifications (
+                id TEXT PRIMARY KEY,
+                work_order_id TEXT NOT NULL REFERENCES work_orders(id),
+                image TEXT NOT NULL DEFAULT '',
+                mapillary_id TEXT NOT NULL DEFAULT '',
+                captured_at INTEGER,
+                distance_m REAL,
+                captured_after_work INTEGER NOT NULL DEFAULT 0,
+                verdict TEXT NOT NULL DEFAULT '' CHECK (
+                    verdict IN ('', 'resolved', 'ongoing')
+                ),
+                note TEXT NOT NULL DEFAULT '',
+                created_by INTEGER NOT NULL REFERENCES users(id),
+                created_at INTEGER NOT NULL,
+                decided_by INTEGER REFERENCES users(id),
+                decided_at INTEGER
+            );
+            CREATE INDEX IF NOT EXISTS idx_work_order_verifications_order
+                ON work_order_verifications(work_order_id, created_at);
             """
         )
         report_columns = {
@@ -256,10 +374,22 @@ def init_auth_db():
             connection.execute(
                 "ALTER TABLE citizen_reports ADD COLUMN photo_deleted_at INTEGER"
             )
+        if "tracking_code" not in report_columns:
+            connection.execute(
+                "ALTER TABLE citizen_reports ADD COLUMN tracking_code TEXT NOT NULL DEFAULT ''"
+            )
+        backfill_tracking_codes(connection)
+        connection.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_citizen_reports_tracking_code
+            ON citizen_reports(tracking_code) WHERE tracking_code != ''
+            """
+        )
         order_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(work_orders)")
         }
         if "source_type" not in order_columns:
+            connection.commit()
             connection.execute("PRAGMA foreign_keys = OFF")
             connection.executescript(
                 """
@@ -314,6 +444,15 @@ def init_auth_db():
         if "due_date" not in order_columns:
             connection.execute(
                 "ALTER TABLE work_orders ADD COLUMN due_date TEXT NOT NULL DEFAULT ''"
+            )
+        if "completed_at" not in order_columns:
+            connection.execute("ALTER TABLE work_orders ADD COLUMN completed_at INTEGER")
+            connection.execute(
+                """
+                UPDATE work_orders
+                SET completed_at = updated_at
+                WHERE status = 'completed' AND completed_at IS NULL
+                """
             )
 
 
@@ -439,6 +578,7 @@ def citizen_report_rows():
                 reports.latitude,
                 reports.longitude,
                 reports.status,
+                reports.tracking_code,
                 CASE WHEN reports.photo_name != '' THEN 1 ELSE 0 END AS photo_available,
                 reports.created_at,
                 reports.updated_at,
@@ -461,6 +601,52 @@ def citizen_report_rows():
     return [dict(row) for row in rows]
 
 
+def dataset_capture_times():
+    captured = {}
+    for metadata_path, _ in dataset_metadata_sources():
+        for item in read_metadata_list(metadata_path):
+            if not isinstance(item, dict) or item.get("captured_at") is None:
+                continue
+            raw_image = item.get("filepath")
+            if isinstance(raw_image, str):
+                captured[raw_image.replace("\\", "/")] = item["captured_at"]
+    return captured
+
+
+def verification_payload(order, verification, frame_capture_times):
+    if order["source_type"] == "finding":
+        before = {
+            "kind": "finding_frame",
+            "image": order["image"],
+            "report_id": None,
+            "photo_available": True,
+            "captured_at": frame_capture_times.get((order["image"] or "").replace("\\", "/")),
+        }
+    else:
+        before = {
+            "kind": "citizen_photo",
+            "image": "",
+            "report_id": order["report_id"],
+            "photo_available": bool(order.get("report_photo_name")),
+            "captured_at": order["report_created_at"] * 1000 if order.get("report_created_at") else None,
+        }
+    return {
+        "id": verification["id"],
+        "image": verification["image"],
+        "mapillary_id": verification["mapillary_id"],
+        "captured_at": verification["captured_at"],
+        "target_capture_year": TARGET_CAPTURE_YEAR,
+        "capture_year_ok": is_target_year_capture(verification["captured_at"]),
+        "distance_m": verification["distance_m"],
+        "captured_after_work": bool(verification["captured_after_work"]),
+        "verdict": verification["verdict"],
+        "note": verification["note"],
+        "created_at": verification["created_at"],
+        "decided_at": verification["decided_at"],
+        "before": before,
+    }
+
+
 def work_order_rows():
     init_auth_db()
     with sqlite3.connect(AUTH_DB_PATH) as connection:
@@ -480,13 +666,15 @@ def work_order_rows():
                 orders.resolution_note,
                 orders.priority,
                 orders.due_date,
+                orders.completed_at,
                 COALESCE(orders.latitude, reports.latitude) AS latitude,
                 COALESCE(orders.longitude, reports.longitude) AS longitude,
                 orders.created_at,
                 orders.updated_at,
                 reports.category AS report_category,
                 reports.description AS report_description,
-                reports.photo_name AS report_photo_name
+                reports.photo_name AS report_photo_name,
+                reports.created_at AS report_created_at
             FROM work_orders AS orders
             LEFT JOIN citizen_reports AS reports ON reports.id = orders.report_id
             ORDER BY
@@ -502,7 +690,27 @@ def work_order_rows():
                 orders.updated_at DESC
             """
         ).fetchall()
-    return [dict(row) for row in rows]
+        verification_rows = connection.execute(
+            """
+            SELECT * FROM work_order_verifications
+            ORDER BY created_at ASC, rowid ASC
+            """
+        ).fetchall()
+    latest_verifications = {}
+    for verification in verification_rows:
+        latest_verifications[verification["work_order_id"]] = dict(verification)
+    frame_capture_times = dataset_capture_times()
+    output = []
+    for row in rows:
+        order = dict(row)
+        verification = latest_verifications.get(order["id"])
+        order["verification"] = (
+            verification_payload(order, verification, frame_capture_times)
+            if verification
+            else None
+        )
+        output.append(order)
+    return output
 
 
 def password_hash(password, salt=None):
@@ -748,15 +956,31 @@ def apply_inference_results(records):
     ]
 
 
+def reference_metadata_ids():
+    if not IMAGE_METADATA_PATH.exists():
+        return set()
+    ids = set()
+    for item in json.loads(IMAGE_METADATA_PATH.read_text(encoding="utf-8")):
+        if isinstance(item, dict) and item.get("id") is not None:
+            ids.add(str(item["id"]))
+    return ids
+
+
 def append_expanded_coverage_records(records):
     if not EXPANDED_METADATA_PATH.exists():
         return records
 
     output = list(records)
     known_images = {record["image"] for record in output}
+    known_ids = reference_metadata_ids()
     for item in json.loads(EXPANDED_METADATA_PATH.read_text(encoding="utf-8")):
         if not isinstance(item, dict):
             continue
+        item_id = item.get("id")
+        if item_id is not None:
+            if str(item_id) in known_ids:
+                continue
+            known_ids.add(str(item_id))
         raw_image = item.get("filepath")
         if not isinstance(raw_image, str):
             continue
@@ -785,8 +1009,10 @@ def append_expanded_coverage_records(records):
 def load_records():
     if DETECTION_PATH.exists():
         records = json.loads(DETECTION_PATH.read_text(encoding="utf-8"))
-        records = filter_duzce_records(append_expanded_coverage_records(records))
-        return apply_inference_results(mark_empty_frames_unanalyzed(records))
+        records = filter_duzce_records(
+            append_place_query_records(append_expanded_coverage_records(records))
+        )
+        return filter_recent_records(apply_inference_results(mark_empty_frames_unanalyzed(records)))
 
     records = []
     for image_path in sorted(IMAGE_DIR.iterdir()):
@@ -827,24 +1053,322 @@ def load_records():
 
     DETECTION_PATH.parent.mkdir(parents=True, exist_ok=True)
     DETECTION_PATH.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
-    records = filter_duzce_records(append_expanded_coverage_records(records))
-    return apply_inference_results(mark_empty_frames_unanalyzed(records))
+    records = filter_duzce_records(
+        append_place_query_records(append_expanded_coverage_records(records))
+    )
+    return filter_recent_records(apply_inference_results(mark_empty_frames_unanalyzed(records)))
+
+
+_district_boundary_cache = {"path": None, "mtime": None, "boundaries": {}}
+
+
+def _iter_geometry_positions(geometry):
+    stack = [geometry.get("coordinates")]
+    while stack:
+        value = stack.pop()
+        if (
+            isinstance(value, (list, tuple))
+            and len(value) >= 2
+            and all(isinstance(part, (int, float)) for part in value[:2])
+        ):
+            yield value[0], value[1]
+        elif isinstance(value, (list, tuple)):
+            stack.extend(value)
+
+
+def geometry_bounds(geometry):
+    longitudes, latitudes = zip(*_iter_geometry_positions(geometry))
+    return min(longitudes), min(latitudes), max(longitudes), max(latitudes)
+
+
+def point_in_ring(longitude, latitude, ring):
+    inside = False
+    previous = ring[-1]
+    for current in ring:
+        x1, y1 = current[:2]
+        x2, y2 = previous[:2]
+        if (y1 > latitude) != (y2 > latitude):
+            crossing_longitude = (x2 - x1) * (latitude - y1) / (y2 - y1) + x1
+            if longitude < crossing_longitude:
+                inside = not inside
+        previous = current
+    return inside
+
+
+def point_in_geometry(longitude, latitude, geometry):
+    geometry_type = geometry.get("type")
+    if geometry_type not in {"Polygon", "MultiPolygon"}:
+        return False
+    coordinates = geometry.get("coordinates", [])
+    polygons = [coordinates] if geometry_type == "Polygon" else coordinates
+    for polygon in polygons:
+        if (
+            polygon
+            and point_in_ring(longitude, latitude, polygon[0])
+            and not any(point_in_ring(longitude, latitude, hole) for hole in polygon[1:])
+        ):
+            return True
+    return False
+
+
+def load_duzce_district_boundaries():
+    if not DISTRICT_BOUNDARIES_PATH.is_file():
+        return {}
+    mtime = DISTRICT_BOUNDARIES_PATH.stat().st_mtime
+    if (
+        _district_boundary_cache["path"] == str(DISTRICT_BOUNDARIES_PATH)
+        and _district_boundary_cache["mtime"] == mtime
+    ):
+        return _district_boundary_cache["boundaries"]
+    raw = json.loads(DISTRICT_BOUNDARIES_PATH.read_text(encoding="utf-8"))
+    boundaries = {
+        key.split("|", 1)[1]: geometry
+        for key, geometry in raw.items()
+        if key.startswith("Düzce|") and isinstance(geometry, dict)
+    }
+    _district_boundary_cache.update(
+        path=str(DISTRICT_BOUNDARIES_PATH),
+        mtime=mtime,
+        boundaries=boundaries,
+    )
+    return boundaries
+
+
+def district_for_coordinates(longitude, latitude):
+    for district, geometry in load_duzce_district_boundaries().items():
+        if point_in_geometry(longitude, latitude, geometry):
+            return district
+    return ""
+
+
+def dataset_metadata_sources():
+    return (
+        (IMAGE_METADATA_PATH, "data/ground_truth_150/images/"),
+        (EXPANDED_METADATA_PATH, "data/expanded_coverage/images/"),
+        (PLACE_QUERY_METADATA_PATH, "data/place_queries/images/"),
+    )
+
+
+def read_metadata_list(path):
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+def place_query_metadata():
+    return read_metadata_list(PLACE_QUERY_METADATA_PATH)
+
+
+def haversine_meters(latitude_a, longitude_a, latitude_b, longitude_b):
+    radius = 6_371_000.0
+    phi_a = math.radians(latitude_a)
+    phi_b = math.radians(latitude_b)
+    delta_phi = phi_b - phi_a
+    delta_lambda = math.radians(longitude_b - longitude_a)
+    value = (
+        math.sin(delta_phi / 2) ** 2
+        + math.cos(phi_a) * math.cos(phi_b) * math.sin(delta_lambda / 2) ** 2
+    )
+    return 2 * radius * math.asin(min(1.0, math.sqrt(value)))
+
+
+def is_target_year_capture(captured_at):
+    try:
+        return int(captured_at) >= TARGET_CAPTURE_CUTOFF_MS
+    except (TypeError, ValueError):
+        return False
+
+
+def is_recent_capture(captured_at):
+    try:
+        return int(captured_at) >= RECENT_CAPTURE_CUTOFF_MS
+    except (TypeError, ValueError):
+        return False
+
+
+def filter_recent_records(records):
+    captured = dataset_capture_times()
+    return [
+        record
+        for record in records
+        if is_recent_capture(captured.get((record.get("image") or "").replace("\\", "/")))
+    ]
+
+
+def capture_day_rank(captured_at):
+    try:
+        return int(captured_at) // 86_400_000
+    except (TypeError, ValueError):
+        return 0
+
+
+def coordinates_in_duzce(longitude, latitude):
+    if load_duzce_district_boundaries():
+        return bool(district_for_coordinates(longitude, latitude))
+    west, south, east, north = DUZCE_FALLBACK_BOUNDS
+    return west <= longitude <= east and south <= latitude <= north
+
+
+def dataset_frames():
+    frames = []
+    seen_ids = set()
+    for metadata_path, allowed_prefix in dataset_metadata_sources():
+        metadata_root = (ROOT / allowed_prefix).resolve()
+        for item in read_metadata_list(metadata_path):
+            if not isinstance(item, dict) or item.get("id") is None:
+                continue
+            frame_id = str(item["id"])
+            if frame_id in seen_ids:
+                continue
+            raw_image = item.get("filepath")
+            if not isinstance(raw_image, str):
+                continue
+            image = raw_image.replace("\\", "/")
+            if not image.startswith(allowed_prefix):
+                continue
+            image_path = (ROOT / image).resolve()
+            try:
+                image_path.relative_to(metadata_root)
+            except ValueError:
+                continue
+            if not image_path.is_file():
+                continue
+            seen_ids.add(frame_id)
+            geometry = item.get("geometry")
+            coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+            latitude = longitude = None
+            if isinstance(coordinates, (list, tuple)) and len(coordinates) == 2:
+                try:
+                    longitude, latitude = float(coordinates[0]), float(coordinates[1])
+                except (TypeError, ValueError):
+                    longitude = latitude = None
+            if latitude is not None and not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+                latitude = longitude = None
+            frames.append({
+                "id": frame_id,
+                "image": image,
+                "latitude": latitude,
+                "longitude": longitude,
+            })
+    return frames
+
+
+def find_existing_dataset_frame(frame_id, latitude, longitude, max_distance_m):
+    capture_times = dataset_capture_times()
+    nearest = None
+    for frame in dataset_frames():
+        if frame["id"] == frame_id:
+            return frame
+        if frame["latitude"] is None or frame["longitude"] is None:
+            continue
+        if not is_recent_capture(capture_times.get(frame["image"])):
+            continue
+        distance = haversine_meters(latitude, longitude, frame["latitude"], frame["longitude"])
+        if distance <= max_distance_m and (nearest is None or distance < nearest[0]):
+            nearest = (distance, frame)
+    return nearest[1] if nearest else None
+
+
+def existing_place_query_frame(latitude, longitude, max_distance_m):
+    image_root = PLACE_QUERY_IMAGE_DIR.resolve()
+    for item in place_query_metadata():
+        if not isinstance(item, dict):
+            continue
+        if not is_recent_capture(item.get("captured_at")):
+            continue
+        raw_image = item.get("filepath")
+        if not isinstance(raw_image, str):
+            continue
+        image = raw_image.replace("\\", "/")
+        if not image.startswith("data/place_queries/images/"):
+            continue
+        try:
+            (ROOT / image).resolve().relative_to(image_root)
+        except ValueError:
+            continue
+        if not (ROOT / image).is_file():
+            continue
+        try:
+            query_latitude = float(item.get("query_latitude"))
+            query_longitude = float(item.get("query_longitude"))
+        except (TypeError, ValueError):
+            continue
+        if haversine_meters(latitude, longitude, query_latitude, query_longitude) > max_distance_m:
+            continue
+        geometry = item.get("geometry")
+        coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+        if not isinstance(coordinates, (list, tuple)) or len(coordinates) < 2:
+            continue
+        try:
+            frame_longitude, frame_latitude = float(coordinates[0]), float(coordinates[1])
+        except (TypeError, ValueError):
+            continue
+        return {
+            "id": str(item.get("id") or ""),
+            "image": image,
+            "district": item.get("district") or "",
+            "latitude": frame_latitude,
+            "longitude": frame_longitude,
+            "distance_m": haversine_meters(latitude, longitude, frame_latitude, frame_longitude),
+            "captured_at": item.get("captured_at"),
+            "compass": item.get("compass"),
+            "on_foot": item.get("on_foot"),
+        }
+    return None
+
+
+def append_place_query_records(records):
+    if not PLACE_QUERY_METADATA_PATH.exists():
+        return records
+
+    output = list(records)
+    known_images = {record["image"] for record in output}
+    for item in read_metadata_list(PLACE_QUERY_METADATA_PATH):
+        if not isinstance(item, dict):
+            continue
+        raw_image = item.get("filepath")
+        if not isinstance(raw_image, str):
+            continue
+        image = raw_image.replace("\\", "/")
+        if not image.startswith("data/place_queries/images/") or image in known_images:
+            continue
+        image_path = (ROOT / image).resolve()
+        try:
+            image_path.relative_to(PLACE_QUERY_IMAGE_DIR.resolve())
+        except ValueError:
+            continue
+        if not image_path.is_file():
+            continue
+
+        output.append({
+            "image": image,
+            "city": item.get("city", ""),
+            "district": item.get("district", ""),
+            "detections": [],
+            "analysis_status": "not_analyzed",
+        })
+        known_images.add(image)
+    return output
 
 
 def load_geo_points():
     output = []
-    metadata_sources = (
-        (IMAGE_METADATA_PATH, "data/ground_truth_150/images/"),
-        (EXPANDED_METADATA_PATH, "data/expanded_coverage/images/"),
-    )
+    seen_ids = set()
+    metadata_sources = dataset_metadata_sources()
     for metadata_path, allowed_prefix in metadata_sources:
         if not metadata_path.exists():
             continue
-        for item in json.loads(metadata_path.read_text(encoding="utf-8")):
+        for item in read_metadata_list(metadata_path):
             if not isinstance(item, dict):
                 continue
             city = item.get("city")
             if not is_duzce_city(city):
+                continue
+            if not is_recent_capture(item.get("captured_at")):
                 continue
             geometry = item.get("geometry")
             coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
@@ -867,15 +1391,23 @@ def load_geo_points():
                 (ROOT / image_path).resolve().relative_to(image_root)
             except ValueError:
                 continue
+            item_id = item.get("id")
+            if item_id is not None:
+                if str(item_id) in seen_ids:
+                    continue
+                seen_ids.add(str(item_id))
             point = {
                 "image": image_path,
                 "city": "Düzce",
-                "district": item.get("district", ""),
+                "district": item.get("district") or district_for_coordinates(longitude, latitude),
                 "latitude": latitude,
                 "longitude": longitude,
             }
             if item.get("sampling_category"):
                 point["sampling_category"] = item["sampling_category"]
+            for key in ("captured_at", "compass", "source", "on_foot"):
+                if item.get(key) is not None:
+                    point[key] = item[key]
             output.append(point)
     return output
 
@@ -897,19 +1429,35 @@ def parse_map_bounds(bounds):
     return west, south, east, north
 
 
-def records_in_map_bounds(records, bounds):
-    if bounds is None:
+def records_in_selection(records, bbox=None, district=None, category=None):
+    if bbox is None and not district and not category:
         return records
-
-    west, south, east, north = parse_map_bounds(bounds)
+    bounds = parse_map_bounds(bbox) if bbox is not None else None
+    if district and district not in load_duzce_district_boundaries():
+        raise HTTPException(status_code=422, detail="Geçersiz ilçe seçimi")
     points_by_image = {point["image"]: point for point in load_geo_points()}
-    return [
-        record
-        for record in records
-        if (point := points_by_image.get(record["image"])) is not None
-        and west <= point["longitude"] <= east
-        and south <= point["latitude"] <= north
-    ]
+    selected = []
+    for record in records:
+        point = points_by_image.get(record["image"])
+        if point is None:
+            continue
+        if bounds is not None:
+            west, south, east, north = bounds
+            if not (
+                west <= point["longitude"] <= east
+                and south <= point["latitude"] <= north
+            ):
+                continue
+        if district and point.get("district") != district:
+            continue
+        if category and point.get("sampling_category") != category:
+            continue
+        selected.append(record)
+    return selected
+
+
+def records_in_map_bounds(records, bounds):
+    return records_in_selection(records, bbox=bounds)
 
 
 @app.get("/api/auth/me")
@@ -1050,36 +1598,136 @@ def create_citizen_report(payload: CitizenReportRequest, request: Request):
     CITIZEN_PHOTO_DIR.mkdir(parents=True, exist_ok=True)
     photo_path.write_bytes(photo_bytes)
     now = int(time.time())
+    tracking_code = ""
     try:
         init_auth_db()
-        with sqlite3.connect(AUTH_DB_PATH) as connection:
-            connection.execute(
-                """
-                INSERT INTO citizen_reports (
-                    id, category, description, latitude, longitude,
-                    photo_name, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'new', ?, ?)
-                """,
-                (
-                    report_id,
-                    payload.category,
-                    payload.description.strip(),
-                    payload.latitude,
-                    payload.longitude,
-                    photo_name,
-                    now,
-                    now,
-                ),
-            )
+        for attempt in range(5):
+            candidate_code = generate_tracking_code()
+            try:
+                with sqlite3.connect(AUTH_DB_PATH) as connection:
+                    connection.execute(
+                        """
+                        INSERT INTO citizen_reports (
+                            id, category, description, latitude, longitude,
+                            photo_name, tracking_code, status, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)
+                        """,
+                        (
+                            report_id,
+                            payload.category,
+                            payload.description.strip(),
+                            payload.latitude,
+                            payload.longitude,
+                            photo_name,
+                            candidate_code,
+                            now,
+                            now,
+                        ),
+                    )
+                tracking_code = candidate_code
+                break
+            except sqlite3.IntegrityError:
+                if attempt == 4:
+                    raise
     except sqlite3.Error:
         photo_path.unlink(missing_ok=True)
         raise
-    return {"id": report_id, "status": "new", "created_at": now}
+    return {
+        "id": report_id,
+        "tracking_code": tracking_code,
+        "status": "new",
+        "created_at": now,
+    }
 
 
 @app.get("/api/citizen-reports")
 def list_citizen_reports(user: dict = Depends(require_user)):
     return citizen_report_rows()
+
+
+@app.get("/api/citizen-reports/nearby")
+def nearby_citizen_reports(
+    latitude: float = Query(..., ge=-90, le=90),
+    longitude: float = Query(..., ge=-180, le=180),
+):
+    nearby_reports = []
+    for report in citizen_report_rows():
+        if report["status"] == "rejected":
+            continue
+        distance = haversine_meters(
+            latitude, longitude, report["latitude"], report["longitude"]
+        )
+        if distance <= NEARBY_REPORT_RADIUS_METERS:
+            nearby_reports.append({
+                "category": report["category"],
+                "status": report["status"],
+                "work_order_status": report["work_order_status"],
+                "distance_m": round(distance),
+                "created_at": report["created_at"],
+            })
+    nearby_reports.sort(key=lambda item: item["distance_m"])
+    frame_count = 0
+    nearest_frame_m = None
+    for point in load_geo_points():
+        distance = haversine_meters(
+            latitude, longitude, point["latitude"], point["longitude"]
+        )
+        if distance > NEARBY_FRAME_RADIUS_METERS:
+            continue
+        frame_count += 1
+        if nearest_frame_m is None or distance < nearest_frame_m:
+            nearest_frame_m = distance
+    return {
+        "radius_m": NEARBY_REPORT_RADIUS_METERS,
+        "frame_radius_m": NEARBY_FRAME_RADIUS_METERS,
+        "report_count": len(nearby_reports),
+        "reports": nearby_reports[:NEARBY_REPORT_LIMIT],
+        "frames": {
+            "count": frame_count,
+            "nearest_m": round(nearest_frame_m) if nearest_frame_m is not None else None,
+        },
+    }
+
+
+@app.get("/api/citizen-reports/track/{code}")
+def track_citizen_report(code: str):
+    normalized = normalize_tracking_code(code)
+    not_found = HTTPException(
+        status_code=404,
+        detail="Takip kodu bulunamadı. Kodu kontrol edip tekrar deneyin.",
+    )
+    if len(normalized) != TRACKING_CODE_LENGTH:
+        raise not_found
+    expire_old_citizen_photos()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        connection.row_factory = sqlite3.Row
+        row = connection.execute(
+            """
+            SELECT
+                reports.tracking_code,
+                reports.category,
+                reports.status,
+                reports.created_at,
+                reports.updated_at,
+                orders.status AS work_order_status,
+                orders.updated_at AS work_order_updated_at
+            FROM citizen_reports AS reports
+            LEFT JOIN work_orders AS orders ON orders.report_id = reports.id
+            WHERE reports.tracking_code = ?
+            """,
+            (normalized,),
+        ).fetchone()
+    if row is None:
+        raise not_found
+    return {
+        "tracking_code": row["tracking_code"],
+        "tracking_code_display": format_tracking_code(row["tracking_code"]),
+        "category": row["category"],
+        "status": row["status"],
+        "work_order_status": row["work_order_status"],
+        "created_at": row["created_at"],
+        "updated_at": row["work_order_updated_at"] or row["updated_at"],
+    }
 
 
 @app.get("/api/citizen-reports/{report_id}/photo")
@@ -1300,6 +1948,7 @@ def export_work_orders_csv(
     status: str = "all",
     source_type: str = "all",
     bbox: str | None = None,
+    district: str | None = None,
     user: dict = Depends(require_user),
 ):
     rows = work_order_rows()
@@ -1307,6 +1956,15 @@ def export_work_orders_csv(
         rows = [row for row in rows if row["status"] == status]
     if source_type != "all":
         rows = [row for row in rows if row["source_type"] == source_type]
+    if district:
+        if district not in load_duzce_district_boundaries():
+            raise HTTPException(status_code=422, detail="Geçersiz ilçe seçimi")
+        rows = [
+            row for row in rows
+            if row["latitude"] is not None
+            and row["longitude"] is not None
+            and district_for_coordinates(row["longitude"], row["latitude"]) == district
+        ]
     if bbox:
         west, south, east, north = parse_map_bounds(bbox)
         rows = [
@@ -1327,12 +1985,17 @@ def export_work_orders_csv(
         "finding": "Model bulgusu",
         "citizen_report": "Vatandaş bildirimi",
     }
+    verification_labels = {
+        "resolved": "Sorun giderildi",
+        "ongoing": "Sorun devam ediyor",
+    }
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow([
         "İş emri no", "Kaynak", "Başlık", "Sorumlu birim", "Öncelik",
         "Durum", "Hedef tarih", "Enlem", "Boylam", "Kayıt",
         "Açıklama", "Saha notu", "Oluşturma", "Güncelleme",
+        "Çözüm doğrulaması",
     ])
     for row in rows:
         record_ref = (
@@ -1341,6 +2004,21 @@ def export_work_orders_csv(
             else (row.get("report_id") or "")
         )
         description = row.get("report_description") or row.get("class_name") or ""
+        verification = row.get("verification") or {}
+        verification_text = ""
+        if verification.get("verdict"):
+            decided_at = verification.get("decided_at") or verification.get("created_at")
+            decided_date = (
+                time.strftime("%Y-%m-%d", time.localtime(decided_at))
+                if decided_at
+                else ""
+            )
+            verification_text = " ".join(
+                part for part in (
+                    verification_labels.get(verification["verdict"], verification["verdict"]),
+                    f"({decided_date})" if decided_date else "",
+                ) if part
+            )
         writer.writerow([
             row["id"][:8].upper(),
             source_labels.get(row["source_type"], row["source_type"]),
@@ -1356,6 +2034,7 @@ def export_work_orders_csv(
             row["resolution_note"],
             time.strftime("%Y-%m-%d %H:%M", time.localtime(row["created_at"])),
             time.strftime("%Y-%m-%d %H:%M", time.localtime(row["updated_at"])),
+            verification_text,
         ])
     return Response(
         content="\ufeff" + buffer.getvalue(),
@@ -1380,7 +2059,10 @@ def update_work_order(
     with sqlite3.connect(AUTH_DB_PATH) as connection:
         connection.row_factory = sqlite3.Row
         order = connection.execute(
-            "SELECT department, status, resolution_note, priority, due_date FROM work_orders WHERE id = ?",
+            """
+            SELECT department, status, resolution_note, priority, due_date, completed_at
+            FROM work_orders WHERE id = ?
+            """,
             (work_order_id,),
         ).fetchone()
         if order is None:
@@ -1390,6 +2072,11 @@ def update_work_order(
         resolution_note = updates.get("resolution_note", order["resolution_note"])
         priority = updates.get("priority", order["priority"])
         due_date = updates.get("due_date", order["due_date"])
+        completed_at = order["completed_at"]
+        if status == "completed" and completed_at is None:
+            completed_at = now
+        elif status != "completed":
+            completed_at = None
         if status == "completed" and not resolution_note.strip():
             raise HTTPException(
                 status_code=400,
@@ -1399,7 +2086,7 @@ def update_work_order(
             """
             UPDATE work_orders
             SET department = ?, status = ?, resolution_note = ?, priority = ?,
-                due_date = ?, updated_by = ?, updated_at = ?
+                due_date = ?, completed_at = ?, updated_by = ?, updated_at = ?
             WHERE id = ?
             """,
             (
@@ -1408,6 +2095,7 @@ def update_work_order(
                 resolution_note.strip(),
                 priority,
                 due_date,
+                completed_at,
                 user["id"],
                 now,
                 work_order_id,
@@ -1445,6 +2133,156 @@ def update_work_order(
         "resolution_note": resolution_note.strip(),
         "priority": priority,
         "due_date": due_date,
+        "completed_at": completed_at,
+        "updated_at": now,
+    }
+
+
+@app.post("/api/work-orders/{work_order_id}/verification")
+def start_work_order_verification(
+    work_order_id: str,
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    order = work_order_by_id(work_order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="İş emri bulunamadı")
+    if order["status"] != "completed":
+        raise HTTPException(
+            status_code=409,
+            detail="Çözüm doğrulaması yalnızca tamamlanmış iş emrinde yapılabilir",
+        )
+    if order["latitude"] is None or order["longitude"] is None:
+        raise HTTPException(
+            status_code=409,
+            detail="İş emrinin konumu bilinmediği için yeni fotoğrafla doğrulama yapılamaz",
+        )
+    token = mapillary_access_token()
+    if not token:
+        raise HTTPException(
+            status_code=503,
+            detail="Mapillary erişim anahtarı tanımlı değil. .env dosyasına MAPILLARY_ACCESS_TOKEN ekleyin.",
+        )
+    candidate, captured_after_work = select_verification_candidate(order, token)
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Bu noktada iş emri karesinden başka Mapillary sokak fotoğrafı bulunamadı; yeni fotoğrafla doğrulama yapılamıyor.",
+        )
+    image_relative = resolve_verification_image(order, candidate)
+    now = int(time.time())
+    verification_id = uuid.uuid4().hex
+    init_auth_db()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        connection.execute(
+            """
+            INSERT INTO work_order_verifications (
+                id, work_order_id, image, mapillary_id, captured_at, distance_m,
+                captured_after_work, verdict, note, created_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, '', '', ?, ?)
+            """,
+            (
+                verification_id,
+                work_order_id,
+                image_relative,
+                candidate["id"],
+                candidate.get("captured_at"),
+                round(candidate["distance_m"], 1),
+                int(captured_after_work),
+                user["id"],
+                now,
+            ),
+        )
+    updated = work_order_by_id(work_order_id)
+    if not updated or not updated["verification"]:
+        raise HTTPException(status_code=500, detail="Doğrulama kaydedilemedi")
+    return updated["verification"]
+
+
+@app.patch("/api/work-orders/{work_order_id}/verification")
+def decide_work_order_verification(
+    work_order_id: str,
+    payload: WorkOrderVerificationRequest,
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    now = int(time.time())
+    init_auth_db()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        connection.row_factory = sqlite3.Row
+        order = connection.execute(
+            "SELECT status, department FROM work_orders WHERE id = ?",
+            (work_order_id,),
+        ).fetchone()
+        if order is None:
+            raise HTTPException(status_code=404, detail="İş emri bulunamadı")
+        if order["status"] != "completed":
+            raise HTTPException(
+                status_code=409,
+                detail="Çözüm doğrulaması yalnızca tamamlanmış iş emrinde kaydedilebilir",
+            )
+        verification = connection.execute(
+            """
+            SELECT id, verdict FROM work_order_verifications
+            WHERE work_order_id = ?
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT 1
+            """,
+            (work_order_id,),
+        ).fetchone()
+        if verification is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Önce “Yeni fotoğrafla doğrula” ile doğrulama fotoğrafı çekin",
+            )
+        if verification["verdict"]:
+            raise HTTPException(
+                status_code=409,
+                detail="Bu doğrulama zaten değerlendirildi; yeniden doğrulamak için yeni fotoğraf çekin",
+            )
+        note = payload.note.strip()
+        connection.execute(
+            """
+            UPDATE work_order_verifications
+            SET verdict = ?, note = ?, decided_by = ?, decided_at = ?
+            WHERE id = ?
+            """,
+            (payload.verdict, note, user["id"], now, verification["id"]),
+        )
+        new_status = "in_progress" if payload.verdict == "ongoing" else "completed"
+        if new_status == "in_progress":
+            connection.execute(
+                """
+                UPDATE work_orders
+                SET status = 'in_progress', completed_at = NULL, updated_by = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (user["id"], now, work_order_id),
+            )
+        result_text = "sorun devam ediyor" if payload.verdict == "ongoing" else "sorun giderildi"
+        event_note = f"Çözüm doğrulaması: {result_text}" + (f" — {note}" if note else "")
+        connection.execute(
+            """
+            INSERT INTO work_order_events (
+                work_order_id, changed_by, old_status, new_status,
+                old_department, new_department, note, created_at
+            ) VALUES (?, ?, 'completed', ?, ?, ?, ?, ?)
+            """,
+            (
+                work_order_id,
+                user["id"],
+                new_status,
+                order["department"],
+                order["department"],
+                event_note,
+                now,
+            ),
+        )
+    return {
+        "id": work_order_id,
+        "work_order_id": work_order_id,
+        "verification_id": verification["id"],
+        "verdict": payload.verdict,
+        "note": note,
+        "status": new_status,
         "updated_at": now,
     }
 
@@ -1485,6 +2323,628 @@ def model_metrics(user: dict = Depends(require_user)):
     return {"fine_tuned": json.loads(FINE_TUNE_METRICS_PATH.read_text(encoding="utf-8"))}
 
 
+@app.get("/api/overview")
+def overview(user: dict = Depends(require_user)):
+    mapped_images = {point["image"] for point in load_geo_points()}
+    records = [record for record in load_records() if record["image"] in mapped_images]
+    summary = build_review_summary(records, load_statuses(), 0.10)
+    orders = work_order_rows()
+    reports = citizen_report_rows()
+    today = time.strftime("%Y-%m-%d")
+    open_orders = [order for order in orders if order["status"] != "completed"]
+    finding_orders = [order for order in orders if order["source_type"] == "finding"]
+    analyzed = sum(1 for record in records if record.get("analysis_status") != "not_analyzed")
+    problem_findings = {
+        key: sum(
+            counts[key]
+            for class_name, counts in summary["by_class"].items()
+            if class_name != "curb_ramp"
+        )
+        for key in ("pending", "approved", "false_positive")
+    }
+    return {
+        "frames": {
+            "total": len(records),
+            "analyzed": analyzed,
+            "unanalyzed": len(records) - analyzed,
+        },
+        "findings": {
+            "pending": problem_findings["pending"],
+            "approved_waiting": max(problem_findings["approved"] - len(finding_orders), 0),
+            "ordered": len(finding_orders),
+            "eliminated": problem_findings["false_positive"],
+        },
+        "work_orders": {
+            "open": len(open_orders),
+            "overdue": sum(
+                1 for order in open_orders
+                if order.get("due_date") and order["due_date"] < today
+            ),
+            "completed": sum(1 for order in orders if order["status"] == "completed"),
+        },
+        "citizen_reports": {
+            "new": sum(1 for report in reports if report["status"] == "new"),
+            "under_review": sum(1 for report in reports if report["status"] == "under_review"),
+            "total": len(reports),
+        },
+    }
+
+
+@app.get("/api/districts")
+def districts(user: dict = Depends(require_user)):
+    boundaries = load_duzce_district_boundaries()
+    points_by_district = defaultdict(list)
+    for point in load_geo_points():
+        if point.get("district"):
+            points_by_district[point["district"]].append(point)
+    names = [name for name in DUZCE_DISTRICT_ORDER if name in boundaries]
+    names.extend(name for name in boundaries if name not in names)
+    output = []
+    for name in names:
+        geometry = boundaries[name]
+        west, south, east, north = geometry_bounds(geometry)
+        items = points_by_district.get(name, [])
+        category_counts = Counter(
+            point["sampling_category"]
+            for point in items
+            if point.get("sampling_category")
+        )
+        output.append({
+            "district": name,
+            "city": "Düzce",
+            "bounds": [west, south, east, north],
+            "geometry": geometry,
+            "image_count": len(items),
+            "category_counts": dict(category_counts),
+        })
+    return output
+
+
+_place_search_cache = {}
+_place_search_lock = threading.Lock()
+_nominatim_throttle = {"last": 0.0}
+_place_query_lock = threading.Lock()
+
+
+def mapillary_access_token():
+    return (os.getenv("MAPILLARY_ACCESS_TOKEN") or os.getenv("MAPILLARY_API_TOKEN") or "").strip()
+
+
+def wait_for_nominatim_slot():
+    with _place_search_lock:
+        elapsed = time.monotonic() - _nominatim_throttle["last"]
+        if elapsed < NOMINATIM_MIN_INTERVAL_SECONDS:
+            time.sleep(NOMINATIM_MIN_INTERVAL_SECONDS - elapsed)
+        _nominatim_throttle["last"] = time.monotonic()
+
+
+def mapillary_images_near(latitude, longitude, radius_meters, token):
+    latitude_delta = radius_meters / 111_320.0
+    longitude_delta = radius_meters / (111_320.0 * max(0.2, math.cos(math.radians(latitude))))
+    bbox = (
+        f"{longitude - longitude_delta:.6f},{latitude - latitude_delta:.6f},"
+        f"{longitude + longitude_delta:.6f},{latitude + latitude_delta:.6f}"
+    )
+    try:
+        response = requests.get(
+            MAPILLARY_IMAGES_URL,
+            params={
+                "bbox": bbox,
+                "fields": "id,geometry,thumb_1024_url,compass_angle,captured_at,on_foot",
+                "limit": MAPILLARY_RESULT_LIMIT,
+            },
+            headers={
+                "Authorization": f"OAuth {token}",
+                "User-Agent": HTTP_USER_AGENT,
+            },
+            timeout=25,
+        )
+    except requests.RequestException:
+        raise HTTPException(
+            status_code=502,
+            detail="Mapillary servisine ulaşılamadı. Lütfen biraz sonra tekrar deneyin.",
+        ) from None
+    if response.status_code in {401, 403}:
+        raise HTTPException(
+            status_code=503,
+            detail="Mapillary erişim anahtarı reddedildi. .env içindeki MAPILLARY_ACCESS_TOKEN değerini kontrol edin.",
+        )
+    if response.status_code != 200:
+        raise HTTPException(
+            status_code=502,
+            detail="Mapillary servisi şu anda yanıt vermiyor. Lütfen biraz sonra tekrar deneyin.",
+        )
+    try:
+        payload = response.json()
+    except ValueError:
+        raise HTTPException(status_code=502, detail="Mapillary servisi geçersiz yanıt döndürdü.") from None
+
+    items = payload.get("data", []) if isinstance(payload, dict) else []
+    candidates = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        mapillary_id = str(item.get("id") or "")
+        if not mapillary_id.isdigit():
+            continue
+        geometry = item.get("geometry")
+        coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+        if not isinstance(coordinates, (list, tuple)) or len(coordinates) < 2:
+            continue
+        try:
+            photo_longitude, photo_latitude = float(coordinates[0]), float(coordinates[1])
+        except (TypeError, ValueError):
+            continue
+        if not (-180 <= photo_longitude <= 180 and -90 <= photo_latitude <= 90):
+            continue
+        distance_m = haversine_meters(latitude, longitude, photo_latitude, photo_longitude)
+        if distance_m > radius_meters:
+            continue
+        candidates.append({
+            "id": mapillary_id,
+            "latitude": photo_latitude,
+            "longitude": photo_longitude,
+            "distance_m": distance_m,
+            "thumb_url": item.get("thumb_1024_url"),
+            "compass": item.get("compass_angle"),
+            "captured_at": item.get("captured_at"),
+            "on_foot": item.get("on_foot"),
+        })
+    candidates.sort(
+        key=lambda candidate: (
+            -capture_day_rank(candidate["captured_at"]),
+            round(candidate["distance_m"], 1),
+            candidate["on_foot"] is not True,
+        )
+    )
+    return candidates
+
+
+def place_photo_payload(image, candidate, district, added, matched_id=None):
+    return {
+        "status": "added" if added else "already_available",
+        "added": added,
+        "already_available": not added,
+        "image": image,
+        "mapillary_id": matched_id or candidate["id"],
+        "district": district,
+        "latitude": candidate["latitude"],
+        "longitude": candidate["longitude"],
+        "distance_m": round(candidate["distance_m"], 1),
+        "fallback": candidate["distance_m"] > PLACE_PHOTO_NEARBY_DISTANCE_METERS,
+        "captured_at": candidate["captured_at"],
+        "compass": candidate["compass"],
+        "on_foot": candidate["on_foot"],
+        "target_capture_year": TARGET_CAPTURE_YEAR,
+        "capture_year_ok": is_target_year_capture(candidate["captured_at"]),
+        "source": PLACE_SOURCE_LABEL,
+    }
+
+
+def save_place_photo(mapillary_id, photo_bytes):
+    PLACE_QUERY_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    image_path = PLACE_QUERY_IMAGE_DIR / f"place-{mapillary_id}.jpg"
+    temp_path = image_path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+    try:
+        temp_path.write_bytes(photo_bytes)
+        os.replace(temp_path, image_path)
+    finally:
+        temp_path.unlink(missing_ok=True)
+    return image_path
+
+
+def write_place_query_metadata(records):
+    PLACE_QUERY_METADATA_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = PLACE_QUERY_METADATA_PATH.with_suffix(f".{uuid.uuid4().hex}.tmp")
+    try:
+        temp_path.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temp_path, PLACE_QUERY_METADATA_PATH)
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+@app.get("/api/places/search")
+def search_places(
+    q: str = Query("", max_length=120),
+    user: dict = Depends(require_user),
+):
+    query = " ".join(q.split())
+    if len(query) < 2:
+        raise HTTPException(status_code=422, detail="Aramak için en az 2 karakter yazın")
+    cache_key = query.casefold()
+    with _place_search_lock:
+        cached = _place_search_cache.get(cache_key)
+        if cached and time.monotonic() - cached["at"] < PLACE_SEARCH_CACHE_SECONDS:
+            return cached["payload"]
+
+    search_query = query
+    folded = query.casefold()
+    if "düzce" not in folded and "duzce" not in folded:
+        search_query = f"{query}, Düzce"
+    wait_for_nominatim_slot()
+    try:
+        response = requests.get(
+            NOMINATIM_SEARCH_URL,
+            params={
+                "q": search_query,
+                "format": "jsonv2",
+                "limit": 8,
+                "countrycodes": "tr",
+                "accept-language": "tr",
+                "addressdetails": 1,
+            },
+            headers={"User-Agent": HTTP_USER_AGENT},
+            timeout=15,
+        )
+    except requests.RequestException:
+        raise HTTPException(
+            status_code=502,
+            detail="Konum arama servisine ulaşılamadı. Lütfen biraz sonra tekrar deneyin.",
+        ) from None
+    if response.status_code != 200:
+        raise HTTPException(
+            status_code=502,
+            detail="Konum arama servisi şu anda yanıt vermiyor. Lütfen biraz sonra tekrar deneyin.",
+        )
+    try:
+        raw_results = response.json()
+    except ValueError:
+        raise HTTPException(status_code=502, detail="Konum arama servisi geçersiz yanıt döndürdü.") from None
+    if not isinstance(raw_results, list):
+        raise HTTPException(status_code=502, detail="Konum arama servisi geçersiz yanıt döndürdü.")
+
+    has_boundaries = bool(load_duzce_district_boundaries())
+    results = []
+    for item in raw_results:
+        if not isinstance(item, dict):
+            continue
+        try:
+            latitude = float(item.get("lat"))
+            longitude = float(item.get("lon"))
+        except (TypeError, ValueError):
+            continue
+        district = district_for_coordinates(longitude, latitude)
+        if has_boundaries:
+            if not district:
+                continue
+        elif not coordinates_in_duzce(longitude, latitude):
+            continue
+        display_name = str(item.get("display_name") or "").strip()
+        name = str(item.get("name") or display_name.split(",")[0]).strip()
+        results.append({
+            "name": name or display_name,
+            "display_name": display_name,
+            "latitude": latitude,
+            "longitude": longitude,
+            "district": district,
+            "type": item.get("type") or "",
+        })
+        if len(results) >= PLACE_SEARCH_RESULT_LIMIT:
+            break
+
+    payload = {"query": query, "results": results}
+    with _place_search_lock:
+        if len(_place_search_cache) >= PLACE_SEARCH_CACHE_LIMIT:
+            _place_search_cache.clear()
+        _place_search_cache[cache_key] = {"at": time.monotonic(), "payload": payload}
+    return payload
+
+
+@app.post("/api/places/photo")
+def capture_place_photo(
+    latitude: float = Query(..., ge=-90, le=90),
+    longitude: float = Query(..., ge=-180, le=180),
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    if not coordinates_in_duzce(longitude, latitude):
+        raise HTTPException(status_code=422, detail="Seçilen konum Düzce sınırları dışında")
+    district = district_for_coordinates(longitude, latitude)
+    existing_query = existing_place_query_frame(latitude, longitude, PLACE_QUERY_DUPLICATE_DISTANCE_METERS)
+    if existing_query:
+        return place_photo_payload(
+            existing_query["image"],
+            existing_query,
+            existing_query["district"] or district,
+            added=False,
+        )
+    token = mapillary_access_token()
+    if not token:
+        raise HTTPException(
+            status_code=503,
+            detail="Mapillary erişim anahtarı tanımlı değil. .env dosyasına MAPILLARY_ACCESS_TOKEN ekleyin.",
+        )
+
+    candidate = None
+    stale_candidate = None
+    for radius in PLACE_PHOTO_SEARCH_RADII_METERS:
+        candidates = mapillary_images_near(latitude, longitude, radius, token)
+        usable = [
+            item for item in candidates
+            if isinstance(item.get("thumb_url"), str) and item["thumb_url"].startswith("https://")
+        ]
+        if not usable:
+            continue
+        recent = [item for item in usable if is_recent_capture(item.get("captured_at"))]
+        if recent:
+            candidate = recent[0]
+            break
+        if stale_candidate is None:
+            stale_candidate = usable[0]
+    if candidate is None:
+        candidate = stale_candidate
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Bu konum yakınında Mapillary sokak fotoğrafı bulunamadı.")
+
+    candidate_district = (
+        district_for_coordinates(candidate["longitude"], candidate["latitude"])
+        or district
+        or "Düzce"
+    )
+    mapillary_id = candidate["id"]
+
+    def existing_frame_for_candidate():
+        return find_existing_dataset_frame(
+            mapillary_id,
+            candidate["latitude"],
+            candidate["longitude"],
+            PLACE_PHOTO_DUPLICATE_DISTANCE_METERS,
+        )
+
+    existing = existing_frame_for_candidate()
+    if existing:
+        return place_photo_payload(
+            existing["image"], candidate, candidate_district, added=False, matched_id=existing["id"]
+        )
+
+    with _place_query_lock:
+        existing = existing_frame_for_candidate()
+        if existing:
+            return place_photo_payload(
+                existing["image"], candidate, candidate_district, added=False, matched_id=existing["id"]
+            )
+        existing_query = existing_place_query_frame(latitude, longitude, PLACE_QUERY_DUPLICATE_DISTANCE_METERS)
+        if existing_query:
+            return place_photo_payload(
+                existing_query["image"],
+                existing_query,
+                existing_query["district"] or district,
+                added=False,
+            )
+
+        try:
+            download = requests.get(
+                candidate["thumb_url"],
+                headers={"User-Agent": HTTP_USER_AGENT},
+                timeout=30,
+            )
+        except requests.RequestException:
+            raise HTTPException(
+                status_code=502,
+                detail="Fotoğraf Mapillary sunucusundan indirilemedi. Lütfen tekrar deneyin.",
+            ) from None
+        if download.status_code != 200:
+            raise HTTPException(
+                status_code=502,
+                detail="Fotoğraf Mapillary sunucusundan indirilemedi. Lütfen tekrar deneyin.",
+            )
+        try:
+            with Image.open(io.BytesIO(download.content)) as source:
+                photo = ImageOps.exif_transpose(source).convert("RGB")
+                photo.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+                buffer = io.BytesIO()
+                photo.save(buffer, "JPEG", quality=85, optimize=True)
+        except (OSError, ValueError):
+            raise HTTPException(status_code=502, detail="Mapillary fotoğrafı okunamadı.") from None
+
+        image_relative = f"data/place_queries/images/place-{mapillary_id}.jpg"
+        image_path = save_place_photo(mapillary_id, buffer.getvalue())
+        record = {
+            "id": mapillary_id,
+            "city": "Düzce",
+            "district": candidate_district,
+            "filepath": image_relative,
+            "geometry": {
+                "type": "Point",
+                "coordinates": [candidate["longitude"], candidate["latitude"]],
+            },
+            "compass": candidate["compass"],
+            "captured_at": candidate["captured_at"],
+            "on_foot": candidate["on_foot"],
+            "source": PLACE_SOURCE_LABEL,
+            "query_latitude": latitude,
+            "query_longitude": longitude,
+            "added_at": int(time.time()),
+        }
+        metadata = place_query_metadata()
+        metadata.append(record)
+        try:
+            write_place_query_metadata(metadata)
+        except OSError:
+            image_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=500, detail="Konum fotoğrafı kaydedilemedi.") from None
+    return place_photo_payload(image_relative, candidate, candidate_district, added=True)
+
+
+def work_order_by_id(work_order_id):
+    return next((row for row in work_order_rows() if row["id"] == work_order_id), None)
+
+
+def work_order_verification_frame_ids(work_order_id):
+    init_auth_db()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        rows = connection.execute(
+            "SELECT mapillary_id FROM work_order_verifications WHERE work_order_id = ?",
+            (work_order_id,),
+        ).fetchall()
+    return {row[0] for row in rows if row[0]}
+
+
+def dataset_frame_by_id(frame_id):
+    return next((frame for frame in dataset_frames() if frame["id"] == frame_id), None)
+
+
+def select_verification_candidate(order, token):
+    latitude, longitude = order["latitude"], order["longitude"]
+    is_finding = order["source_type"] == "finding"
+    original_id = ""
+    original_captured_at = None
+    if is_finding:
+        original_frame = next(
+            (frame for frame in dataset_frames() if frame["image"] == order["image"]),
+            None,
+        )
+        original_id = original_frame["id"] if original_frame else ""
+        original_captured_at = dataset_capture_times().get(
+            (order["image"] or "").replace("\\", "/")
+        )
+    completed_at_ms = order["completed_at"] * 1000 if order.get("completed_at") else None
+    preferred_exclusions = {original_id} | work_order_verification_frame_ids(order["id"])
+    fallback_exclusions = {original_id}
+
+    def collect(excluded_ids, allow_close_before=False):
+        nonlocal original_captured_at
+        stale_choice = None
+        for radius in PLACE_PHOTO_SEARCH_RADII_METERS:
+            candidates = mapillary_images_near(latitude, longitude, radius, token)
+            if original_captured_at is None and original_id:
+                original_candidate = next(
+                    (item for item in candidates if item["id"] == original_id),
+                    None,
+                )
+                if original_candidate and original_candidate.get("captured_at"):
+                    original_captured_at = original_candidate["captured_at"]
+            eligible = []
+            for candidate in candidates:
+                if candidate["id"] in excluded_ids:
+                    continue
+                thumb = candidate.get("thumb_url")
+                if not (isinstance(thumb, str) and thumb.startswith("https://")):
+                    continue
+                after_work = bool(
+                    completed_at_ms
+                    and candidate.get("captured_at")
+                    and candidate["captured_at"] >= completed_at_ms
+                )
+                if is_finding and not after_work and not allow_close_before:
+                    if candidate["distance_m"] < VERIFICATION_MIN_ORIGINAL_DISTANCE_METERS:
+                        captured_at = candidate.get("captured_at")
+                        if original_captured_at and captured_at:
+                            same_run = captured_at <= original_captured_at + VERIFICATION_SAME_CAPTURE_WINDOW_MS
+                        else:
+                            same_run = not original_captured_at
+                        if same_run:
+                            continue
+                eligible.append(candidate)
+            if not eligible:
+                continue
+            recent = [item for item in eligible if is_recent_capture(item.get("captured_at"))]
+            if recent:
+                recent.sort(
+                    key=lambda item: verification_candidate_key(item, completed_at_ms)
+                )
+                return recent[0]
+            if stale_choice is None:
+                eligible.sort(
+                    key=lambda item: verification_candidate_key(item, completed_at_ms)
+                )
+                stale_choice = eligible[0]
+        return stale_choice
+
+    candidate = collect(preferred_exclusions)
+    if candidate is None and preferred_exclusions != fallback_exclusions:
+        candidate = collect(fallback_exclusions, allow_close_before=True)
+    if candidate is None:
+        return None, False
+    captured_after_work = bool(
+        completed_at_ms
+        and candidate.get("captured_at")
+        and candidate["captured_at"] >= completed_at_ms
+    )
+    return candidate, captured_after_work
+
+
+def verification_candidate_key(candidate, completed_at_ms):
+    after_work = bool(
+        completed_at_ms
+        and candidate.get("captured_at")
+        and candidate["captured_at"] >= completed_at_ms
+    )
+    return (
+        not after_work,
+        -capture_day_rank(candidate.get("captured_at")),
+        candidate["distance_m"],
+        candidate.get("on_foot") is not True,
+    )
+
+
+def resolve_verification_image(order, candidate):
+    existing_frame = dataset_frame_by_id(candidate["id"])
+    if existing_frame:
+        return existing_frame["image"]
+    with _place_query_lock:
+        existing_frame = dataset_frame_by_id(candidate["id"])
+        if existing_frame:
+            return existing_frame["image"]
+        try:
+            download = requests.get(
+                candidate["thumb_url"],
+                headers={"User-Agent": HTTP_USER_AGENT},
+                timeout=30,
+            )
+        except requests.RequestException:
+            raise HTTPException(
+                status_code=502,
+                detail="Fotoğraf Mapillary sunucusundan indirilemedi. Lütfen tekrar deneyin.",
+            ) from None
+        if download.status_code != 200:
+            raise HTTPException(
+                status_code=502,
+                detail="Fotoğraf Mapillary sunucusundan indirilemedi. Lütfen tekrar deneyin.",
+            )
+        try:
+            with Image.open(io.BytesIO(download.content)) as source:
+                photo = ImageOps.exif_transpose(source).convert("RGB")
+                photo.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+                buffer = io.BytesIO()
+                photo.save(buffer, "JPEG", quality=85, optimize=True)
+        except (OSError, ValueError):
+            raise HTTPException(status_code=502, detail="Mapillary fotoğrafı okunamadı.") from None
+        mapillary_id = candidate["id"]
+        image_relative = f"data/place_queries/images/place-{mapillary_id}.jpg"
+        image_path = save_place_photo(mapillary_id, buffer.getvalue())
+        district = (
+            district_for_coordinates(candidate["longitude"], candidate["latitude"])
+            or district_for_coordinates(order["longitude"], order["latitude"])
+            or "Düzce"
+        )
+        record = {
+            "id": mapillary_id,
+            "city": "Düzce",
+            "district": district,
+            "filepath": image_relative,
+            "geometry": {
+                "type": "Point",
+                "coordinates": [candidate["longitude"], candidate["latitude"]],
+            },
+            "compass": candidate["compass"],
+            "captured_at": candidate["captured_at"],
+            "on_foot": candidate["on_foot"],
+            "source": VERIFICATION_SOURCE_LABEL,
+            "query_latitude": order["latitude"],
+            "query_longitude": order["longitude"],
+            "work_order_id": order["id"],
+            "added_at": int(time.time()),
+        }
+        metadata = place_query_metadata()
+        metadata.append(record)
+        try:
+            write_place_query_metadata(metadata)
+        except OSError:
+            image_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=500, detail="Doğrulama fotoğrafı kaydedilemedi.") from None
+    return image_relative
+
+
 @app.get("/api/geo-images")
 def geo_images(user: dict = Depends(require_user)):
     records_by_image = {record["image"]: record for record in load_records()}
@@ -1515,7 +2975,7 @@ def geo_images(user: dict = Depends(require_user)):
             "report_id": report["id"],
             "category": report["category"],
             "city": "Vatandaş bildirimi",
-            "district": "",
+            "district": district_for_coordinates(report["longitude"], report["latitude"]),
             "latitude": report["latitude"],
             "longitude": report["longitude"],
             "problem_count": 1,
@@ -1530,9 +2990,11 @@ def geo_images(user: dict = Depends(require_user)):
 def review_summary(
     confidence: float = Query(0.25, ge=0.0, le=1.0),
     bbox: str | None = None,
+    district: str | None = None,
+    category: str | None = None,
     user: dict = Depends(require_user),
 ):
-    records = records_in_map_bounds(load_records(), bbox)
+    records = records_in_selection(load_records(), bbox=bbox, district=district, category=category)
     return build_review_summary(records, load_statuses(), confidence)
 
 
@@ -1543,9 +3005,11 @@ def images(
     review_status: str = "all",
     accessibility_impact: str = "all",
     bbox: str | None = None,
+    district: str | None = None,
+    category: str | None = None,
     user: dict = Depends(require_user),
 ):
-    records = records_in_map_bounds(load_records(), bbox)
+    records = records_in_selection(load_records(), bbox=bbox, district=district, category=category)
     statuses = load_statuses()
     output = []
     for record in records:
@@ -1637,7 +3101,11 @@ def resolve_dataset_image(image):
     if ".." in Path(image).parts:
         raise HTTPException(status_code=400, detail="Geçersiz görsel yolu")
     image_path = (ROOT / image).resolve()
-    allowed_roots = (IMAGE_DIR.resolve(), EXPANDED_IMAGE_DIR.resolve())
+    allowed_roots = (
+        IMAGE_DIR.resolve(),
+        EXPANDED_IMAGE_DIR.resolve(),
+        PLACE_QUERY_IMAGE_DIR.resolve(),
+    )
     if not any(image_path.is_relative_to(directory) for directory in allowed_roots):
         raise HTTPException(status_code=400, detail="Yalnızca veri kümesindeki görseller kullanılabilir")
     if not image_path.is_file():
@@ -1645,35 +3113,112 @@ def resolve_dataset_image(image):
     return image_path
 
 
+@app.get("/api/thumbnail")
+def thumbnail(
+    image: str,
+    w: int = Query(480, ge=160, le=1280),
+    user: dict = Depends(require_user),
+):
+    image_path = resolve_dataset_image(image)
+    width = max(160, min(1280, round(w / 80) * 80))
+    stat = image_path.stat()
+    cache_key = hashlib.sha1(
+        f"{image_path}|{stat.st_mtime_ns}|{width}".encode("utf-8")
+    ).hexdigest()
+    cache_path = THUMBNAIL_DIR / f"{cache_key}.jpg"
+    if not cache_path.is_file():
+        THUMBNAIL_DIR.mkdir(parents=True, exist_ok=True)
+        with Image.open(image_path) as source:
+            preview = ImageOps.exif_transpose(source).convert("RGB")
+            preview.thumbnail((width, width), Image.Resampling.LANCZOS)
+            temp_path = cache_path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+            try:
+                preview.save(temp_path, "JPEG", quality=80, optimize=True)
+                os.replace(temp_path, cache_path)
+            finally:
+                temp_path.unlink(missing_ok=True)
+    return FileResponse(
+        cache_path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=86400"},
+    )
+
+
+_detector_cache = {"key": None, "model": None}
+
+
 def load_detection_model():
     if not MODEL_PATH.is_file():
         raise HTTPException(status_code=503, detail="Model ağırlığı bulunamadı")
-    os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
-    from ultralytics import YOLO
+    key = (str(MODEL_PATH.resolve()), MODEL_PATH.stat().st_mtime_ns)
+    if _detector_cache["key"] != key:
+        os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
+        from ultralytics import YOLO
 
-    return YOLO(str(MODEL_PATH))
+        _detector_cache["model"] = YOLO(str(MODEL_PATH))
+        _detector_cache["key"] = key
+    return _detector_cache["model"]
+
+
+REGION_BATCH_SIZE = 8
+
+
+def detections_from_result(image_path, result, run_id):
+    detections = []
+    if result is None or result.boxes is None:
+        return detections
+    for index, box in enumerate(result.boxes):
+        class_id = int(box.cls.item())
+        if class_id not in CLASS_NAMES:
+            continue
+        x1, y1, x2, y2 = box.xyxy[0].tolist()
+        detections.append({
+            "id": f"{image_path.stem}-infer-{run_id}-{index}",
+            "class_id": class_id,
+            "class_name": CLASS_NAMES[class_id],
+            "confidence": float(box.conf.item()),
+            "accessibility_impact": ACCESSIBILITY_IMPACTS[class_id],
+            "model_version": MODEL_PATH.name,
+            "source": "model_inference",
+            "bbox": [x1, y1, x2, y2],
+        })
+    return detections
 
 
 def run_model_detections(detector, image_path, confidence, run_id):
     results = detector.predict(source=str(image_path), conf=confidence, verbose=False)
-    detections = []
-    if results:
-        result = results[0]
-        for index, box in enumerate(result.boxes):
-            class_id = int(box.cls.item())
-            if class_id not in CLASS_NAMES:
-                continue
-            x1, y1, x2, y2 = box.xyxy[0].tolist()
-            detections.append({
-                "id": f"{image_path.stem}-infer-{run_id}-{index}",
-                "class_id": class_id,
-                "class_name": CLASS_NAMES[class_id],
-                "confidence": float(box.conf.item()),
-                "accessibility_impact": ACCESSIBILITY_IMPACTS[class_id],
-                "model_version": MODEL_PATH.name,
-                "source": "model_inference",
-                "bbox": [x1, y1, x2, y2],
-            })
+    result = results[0] if results else None
+    return detections_from_result(image_path, result, run_id)
+
+
+def _image_size_key(image_path):
+    try:
+        with Image.open(image_path) as image:
+            return image.size
+    except OSError:
+        return None
+
+
+def run_model_detections_batch(detector, image_paths, confidence, run_ids, batch_size=REGION_BATCH_SIZE):
+    """Predict frames grouped by image size; batching mixed aspect ratios pads and slows CPU inference."""
+    groups = {}
+    for index, image_path in enumerate(image_paths):
+        groups.setdefault(_image_size_key(image_path), []).append(index)
+    detections = [None] * len(image_paths)
+    for indexes in groups.values():
+        chunk_size = max(1, min(batch_size, len(indexes)))
+        for start in range(0, len(indexes), chunk_size):
+            chunk = indexes[start:start + chunk_size]
+            results = list(
+                detector.predict(
+                    source=[str(image_paths[index]) for index in chunk],
+                    conf=confidence,
+                    verbose=False,
+                    batch=chunk_size,
+                )
+            )
+            for index, result in zip(chunk, results):
+                detections[index] = detections_from_result(image_paths[index], result, run_ids[index])
     return detections
 
 
@@ -1710,23 +3255,22 @@ def infer(
 
 @app.post("/api/infer/region")
 def infer_region(
-    bbox: str,
+    bbox: str | None = None,
+    district: str | None = None,
+    category: str | None = None,
     confidence: float = Query(0.10, ge=0.0, le=1.0),
     limit: int = Query(25, ge=1, le=100),
     user: dict = Depends(require_roles("admin", "reviewer")),
 ):
-    west, south, east, north = parse_map_bounds(bbox)
-    points_by_image = {point["image"]: point for point in load_geo_points()}
-    candidates = []
-    for record in load_records():
-        point = points_by_image.get(record["image"])
-        if point is None:
-            continue
-        if not (west <= point["longitude"] <= east and south <= point["latitude"] <= north):
-            continue
-        if record.get("analysis_status") != "not_analyzed":
-            continue
-        candidates.append(record)
+    if bbox is None and not district and not category:
+        raise HTTPException(status_code=422, detail="Analiz için bir alan, ilçe veya konum türü seçin")
+    candidates = [
+        record
+        for record in records_in_selection(
+            load_records(), bbox=bbox, district=district, category=category
+        )
+        if record.get("analysis_status") == "not_analyzed"
+    ]
 
     total = len(candidates)
     selected = candidates[:limit]
@@ -1735,11 +3279,14 @@ def infer_region(
     if selected:
         detector = load_detection_model()
         inference_results = load_inference_results()
-        for record in selected:
-            image_path = resolve_dataset_image(record["image"])
-            detections = run_model_detections(
-                detector, image_path, confidence, uuid.uuid4().hex[:10]
-            )
+        image_paths = [resolve_dataset_image(record["image"]) for record in selected]
+        batch_detections = run_model_detections_batch(
+            detector,
+            image_paths,
+            confidence,
+            [uuid.uuid4().hex[:10] for _ in selected],
+        )
+        for record, detections in zip(selected, batch_detections):
             inference_results[record["image"]] = {
                 "model": MODEL_PATH.name,
                 "detections": detections,
