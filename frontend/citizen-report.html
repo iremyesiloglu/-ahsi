@@ -5,12 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Erişilebilirlik sorunu bildir</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/styles.css?v=20261227-19">
+  <link rel="stylesheet" href="/styles.css?v=20261228-3">
 </head>
 <body class="citizen-page">
   <main class="citizen-shell">
-    <a href="/">Belediye inceleme paneline dön</a>
-    <form id="citizenReportForm" class="citizen-form panel">
+    <a href="/">← Ana sayfa</a>
+    <nav class="citizen-tabs" aria-label="Vatandaş işlemleri">
+      <a href="#bildir" data-citizen-tab="bildir">Sorun bildir</a>
+      <a href="#takip" data-citizen-tab="takip">Bildirimimi takip et</a>
+      <a href="#yakinimda" data-citizen-tab="yakinimda">Yakınımdaki sorunlar</a>
+    </nav>
+    <form id="citizenReportForm" class="citizen-form panel" data-citizen-section="bildir">
       <span class="section-kicker">DÜZCE</span>
       <h1>Erişilebilirlik sorunu bildir</h1>
       <p class="report-description">Düzce ilindeki sorunun konumunu seçin, kısaca açıklayın ve fotoğraf ekleyin. Bildirim belediye inceleme ekibine gönderilir. Hesap veya iletişim bilgisi istenmez.</p>
@@ -40,12 +45,25 @@
       <label for="reportPhoto">Fotoğraf (JPEG, PNG veya WebP; en fazla 5 MB)</label>
       <input id="reportPhoto" name="photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required>
 
+      <details class="privacy-notice">
+        <summary>Kişisel verileriniz hakkında bilgilendirme (KVKK)</summary>
+        <p>Bu form, 6698 sayılı Kişisel Verilerin Korunması Kanunu’nun 10. maddesi kapsamında sizi bilgilendirmek için hazırlanmıştır. Veri sorumlusu Düzce Belediyesi’dir.</p>
+        <ul>
+          <li><strong>Alınan bilgiler:</strong> seçtiğiniz konum, açıklama ve fotoğraf. Ad, telefon veya e-posta istenmez. Art arda gönderimi sınırlamak için IP adresiniz kısa süre bellekte tutulur, kaydedilmez.</li>
+          <li><strong>Amaç:</strong> bildirdiğiniz erişilebilirlik sorununu incelemek, iş emri açmak ve sonucu takip kodunuzla göstermek.</li>
+          <li><strong>Kim görür:</strong> yalnızca yetkili belediye çalışanları. Adresi bulmak için konum, çalışanın isteğiyle OpenStreetMap adres servisine gönderilebilir; fotoğraf ve açıklama gönderilmez.</li>
+          <li><strong>Saklama:</strong> fotoğraf 180 gün sonra silinir. Açıklama ve konum, yapılan işin kaydı olarak kalır.</li>
+          <li><strong>Haklarınız:</strong> Kanun’un 11. maddesine göre bilgi alma, düzeltme ve silme isteğinizi takip kodunuzla Düzce Belediyesi’ne iletebilirsiniz.</li>
+        </ul>
+        <p>Fotoğrafta kişilerin yüzünün veya araç plakasının görünmemesine dikkat edin; açıklamaya ad ve telefon yazmayın.</p>
+      </details>
+      <label class="check-line" for="privacyRead"><input id="privacyRead" type="checkbox" required><span>Bilgilendirme metnini okudum.</span></label>
+
       <button id="submitCitizenReport" class="primary-button" type="submit">Bildirimi gönder</button>
       <p id="citizenReportMessage" class="auth-message" role="status" aria-live="polite"></p>
-      <p class="report-description">Fotoğraflar ve konumlar belediye inceleme ekibine iletilir. Bildirim göndererek fotoğrafın incelenmek üzere paylaşılmasını kabul etmiş olursunuz.</p>
     </form>
 
-    <section id="reportTracking" class="citizen-form panel tracking-panel" aria-labelledby="trackingTitle">
+    <section id="reportTracking" class="citizen-form panel tracking-panel" data-citizen-section="takip" hidden aria-labelledby="trackingTitle">
       <span class="section-kicker">BİLDİRİM TAKİBİ</span>
       <h2 id="trackingTitle">Bildirim durumunu sorgula</h2>
       <p class="report-description">Bildirim gönderdiğinizde size kısa bir takip kodu verilir (ör. ABCD-EFGH). Kodla bildiriminizin hangi aşamada olduğunu görebilirsiniz: İncelemede, İş emri oluşturuldu veya Tamamlandı.</p>
@@ -59,8 +77,20 @@
       <p id="trackingMessage" class="auth-message" role="status" aria-live="polite"></p>
       <div id="trackingResult" class="tracking-result" hidden></div>
     </section>
+
+    <section id="nearbyProblems" class="citizen-form panel" data-citizen-section="yakinimda" aria-labelledby="nearbyTitle" hidden>
+      <span class="section-kicker">DÜZCE</span>
+      <h2 id="nearbyTitle">Yakınımdaki sorunlar</h2>
+      <p class="report-description">Belediyenin onayladığı kaldırım sorunları ve yapılan işler. Yola çıkmadan önce bakabilirsiniz.</p>
+      <div class="citizen-location-heading">
+        <p id="nearbyStatus" class="report-description" role="status">Yükleniyor…</p>
+        <button id="nearbyLocate" class="button-secondary" type="button">Konumuma göre sırala</button>
+      </div>
+      <div id="nearbyMap" role="application" aria-label="Düzce’de onaylanmış sorunların haritası"></div>
+      <ul id="nearbyList" class="nearby-list"></ul>
+    </section>
   </main>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/citizen-report.js?v=20261227-14"></script>
+  <script src="/citizen-report.js?v=20261228-3"></script>
 </body>
 </html>

@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 import pytest
@@ -242,15 +243,27 @@ def test_false_positive_review_requires_a_reason_and_persists_it(monkeypatch, tm
     monkeypatch.setattr(backend_main, "load_records", lambda: [record])
     monkeypatch.setattr(backend_main, "STATUS_PATH", tmp_path / "review_status.json")
 
+    monkeypatch.setattr(backend_main, "AUTH_DB_PATH", tmp_path / "users.sqlite3")
+    user = {"id": 7, "username": "ayse", "role": "reviewer"}
+
     with pytest.raises(HTTPException) as error:
-        review("detection-1", ReviewRequest(status="false_positive"))
+        review("detection-1", ReviewRequest(status="false_positive"), user=user)
     saved = review(
         "detection-1",
         ReviewRequest(status="false_positive", reason_code="misaligned_box"),
+        user=user,
     )
 
     assert error.value.status_code == 400
     assert saved["reason_code"] == "misaligned_box"
+    assert saved["reviewed_by"] == "ayse"
+    assert backend_main.enrich_detection(
+        record["detections"][0], backend_main.load_statuses()
+    )["reviewed_by"] == "ayse"
+    with sqlite3.connect(tmp_path / "users.sqlite3") as connection:
+        assert connection.execute(
+            "SELECT detection_id, status, username FROM review_events"
+        ).fetchall() == [("detection-1", "false_positive", "ayse")]
 
 
 def test_inference_saves_separate_results_and_can_restore_original(monkeypatch, tmp_path):
@@ -331,7 +344,7 @@ def test_local_login_hashes_password_and_issues_role_session(monkeypatch, tmp_pa
     assert stored_hash != test_password
 
     response = backend_main.auth_login(
-        SimpleNamespace(),
+        SimpleNamespace(client=None),
         LoginRequest(username="reviewer1", password=test_password),
     )
     token = response.headers["set-cookie"].split(";", 1)[0].split("=", 1)[1]
@@ -797,7 +810,7 @@ def test_citizen_report_to_work_order_lifecycle_and_private_photo(monkeypatch, t
     assert backend_main.citizen_report_rows()[0]["id"] == report_id
 
     reviewer_response = backend_main.auth_login(
-        SimpleNamespace(),
+        SimpleNamespace(client=None),
         LoginRequest(username="reviewer1", password="secure-test-password"),
     )
     reviewer_token = reviewer_response.headers["set-cookie"].split(";", 1)[0].split("=", 1)[1]
@@ -847,7 +860,7 @@ def test_citizen_report_to_work_order_lifecycle_and_private_photo(monkeypatch, t
     assert expired_photo.value.status_code == 410
 
     viewer_response = backend_main.auth_login(
-        SimpleNamespace(),
+        SimpleNamespace(client=None),
         LoginRequest(username="viewer1", password="secure-viewer-password"),
     )
     viewer_token = viewer_response.headers["set-cookie"].split(";", 1)[0].split("=", 1)[1]
@@ -903,7 +916,7 @@ def test_https_only_redirects_http_and_marks_auth_cookie_secure(monkeypatch, tmp
 
     redirect = asyncio.run(backend_main.enforce_https(request, None))
     login_response = backend_main.auth_login(
-        SimpleNamespace(),
+        SimpleNamespace(client=None),
         LoginRequest(username="secureadmin", password="secure-test-password"),
     )
 
@@ -1074,7 +1087,7 @@ def test_approved_finding_creates_work_order_once_and_can_be_updated(monkeypatch
     )
     backend_main.create_local_user("reviewer1", "secure-test-password", "reviewer")
     login_response = backend_main.auth_login(
-        SimpleNamespace(),
+        SimpleNamespace(client=None),
         LoginRequest(username="reviewer1", password="secure-test-password"),
     )
     token = login_response.headers["set-cookie"].split(";", 1)[0].split("=", 1)[1]
@@ -1085,7 +1098,7 @@ def test_approved_finding_creates_work_order_once_and_can_be_updated(monkeypatch
         backend_main.WorkOrderCreateRequest(
             department="Ulaşım",
             priority="urgent",
-            due_date="2026-12-31",
+            due_date="2099-12-31",
         ),
         user=reviewer,
     )
@@ -1094,12 +1107,12 @@ def test_approved_finding_creates_work_order_once_and_can_be_updated(monkeypatch
     assert created["title"] == "Kaldırım geçiş engeli saha incelemesi"
     assert created["status"] == "assigned"
     assert created["priority"] == "urgent"
-    assert created["due_date"] == "2026-12-31"
+    assert created["due_date"] == "2099-12-31"
 
     rows = backend_main.work_order_rows()
     assert len(rows) == 1
     assert rows[0]["priority"] == "urgent"
-    assert rows[0]["due_date"] == "2026-12-31"
+    assert rows[0]["due_date"] == "2099-12-31"
     assert rows[0]["source_type"] == "finding"
     assert rows[0]["report_id"] is None
     assert rows[0]["detection_id"] == "approved-obstacle"
@@ -1148,14 +1161,14 @@ def test_approved_finding_creates_work_order_once_and_can_be_updated(monkeypatch
             status="in_progress",
             resolution_note="Saha ekibi yönlendirildi.",
             priority="normal",
-            due_date="2027-01-15",
+            due_date="2099-01-15",
         ),
         user=reviewer,
     )
     assert updated["department"] == "Fen İşleri"
     assert updated["status"] == "in_progress"
     assert updated["priority"] == "normal"
-    assert updated["due_date"] == "2027-01-15"
+    assert updated["due_date"] == "2099-01-15"
     assert backend_main.work_order_rows()[0]["resolution_note"] == "Saha ekibi yönlendirildi."
     assert backend_main.work_order_rows()[0]["priority"] == "normal"
 
@@ -1176,7 +1189,7 @@ def test_approved_finding_creates_work_order_once_and_can_be_updated(monkeypatch
     assert "Kaldırım geçiş engeli saha incelemesi" in csv_text
     assert "Çalışma sürüyor" in csv_text
     assert "Normal" in csv_text
-    assert "2027-01-15" in csv_text
+    assert "2099-01-15" in csv_text
     assert "duzce_is_emirleri.csv" in backend_main.export_work_orders_csv(
         status="in_progress", user=reviewer
     ).headers["Content-Disposition"]
@@ -1626,6 +1639,15 @@ def test_thumbnail_endpoint_creates_scaled_preview_once(monkeypatch, tmp_path):
     with Image.open(first.path) as preview:
         assert preview.size == (480, 270)
     assert len(list(cache_dir.iterdir())) == 1
+
+    close_up = backend_main.thumbnail("street.jpg", 480, {"username": "tester"}, box="980,500,1024,560")
+    assert close_up.path != first.path
+    with Image.open(close_up.path) as preview:
+        assert preview.size == (320, 240)
+    for bad_box in ("1,2,3", "9,0,1,5", "a,b,c,d", "nan,0,1,1"):
+        with pytest.raises(HTTPException) as error:
+            backend_main.thumbnail("street.jpg", 480, {"username": "tester"}, box=bad_box)
+        assert error.value.status_code == 422
 
 
 def _patch_place_environment(monkeypatch, tmp_path):
@@ -2667,3 +2689,337 @@ def test_verification_candidate_key_prefers_after_work_then_newest_capture_then_
     assert backend_main.is_recent_capture(RECENT_CAPTURED_AT) is True
     assert backend_main.is_recent_capture(1552579027495) is False
     assert backend_main.is_recent_capture(None) is False
+
+
+def make_photo(captured=None):
+    from PIL import Image
+
+    image = Image.new("RGB", (40, 20), color="green")
+    exif = Image.Exif()
+    if captured:
+        exif.get_ifd(0x8769)[0x9003] = captured
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", exif=exif)
+    return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+@pytest.fixture(autouse=True)
+def without_second_step(monkeypatch, tmp_path):
+    """Tests use small fake photos; the second detection step is switched on only where it is tested."""
+    monkeypatch.setattr(backend_main, "SIDEWALK_MODEL_PATH", tmp_path / "missing" / "model.pt")
+
+
+@pytest.fixture
+def order_workspace(monkeypatch, tmp_path):
+    monkeypatch.setattr(backend_main, "AUTH_DB_PATH", tmp_path / "users.sqlite3")
+    monkeypatch.setattr(backend_main, "CITIZEN_PHOTO_DIR", tmp_path / "citizen")
+    monkeypatch.setattr(backend_main, "WORK_ORDER_PHOTO_DIR", tmp_path / "orders")
+    monkeypatch.setattr(backend_main, "_citizen_report_attempts", {})
+    monkeypatch.setattr(backend_main, "_login_failures", {})
+    monkeypatch.setattr(backend_main, "coordinates_in_duzce", lambda lon, lat: 30.75 <= lon <= 31.88 and 40.6 <= lat <= 41.14)
+    monkeypatch.setattr(backend_main, "dataset_capture_times", lambda: {})
+    user_id = backend_main.create_local_user("reviewer1", "secure-test-password", "reviewer")
+    return {"id": user_id, "username": "reviewer1", "role": "reviewer"}
+
+
+def new_report(latitude=40.84, longitude=31.16, description="Kaldırım geçişini kapatan engel var."):
+    from types import SimpleNamespace
+
+    return backend_main.create_citizen_report(
+        backend_main.CitizenReportRequest(
+            category="obstacle", description=description,
+            latitude=latitude, longitude=longitude, photo_data=make_photo(),
+        ),
+        SimpleNamespace(client=None),
+    )
+
+
+def test_report_outside_duzce_is_rejected_without_using_the_hourly_quota(order_workspace):
+    with pytest.raises(HTTPException) as error:
+        new_report(latitude=41.0, longitude=29.0)
+    assert error.value.status_code == 422
+    assert backend_main._citizen_report_attempts == {}
+    assert backend_main.citizen_report_rows() == []
+
+
+def test_work_order_keeps_details_and_rejects_past_dates(order_workspace):
+    report = new_report(description="=1+1 kaldırım üzerinde araç var")
+    for bad_date in ("2020-01-01", "2099-02-31"):
+        with pytest.raises(HTTPException) as error:
+            backend_main.create_work_order(
+                report["id"],
+                backend_main.WorkOrderCreateRequest(department="Ulaşım", due_date=bad_date),
+                user=order_workspace,
+            )
+        assert error.value.status_code == 422
+    created = backend_main.create_work_order(
+        report["id"],
+        backend_main.WorkOrderCreateRequest(
+            department="Ulaşım", due_date="2099-01-15", assignee=" Ali Usta ",
+            address="Atatürk Bulvarı No: 5", instructions="Duba yerleştirin.",
+        ),
+        user=order_workspace,
+    )
+    order = backend_main.work_order_by_id(created["id"])
+    assert (order["assignee"], order["address"], order["instructions"]) == (
+        "Ali Usta", "Atatürk Bulvarı No: 5", "Duba yerleştirin."
+    )
+    assert order["created_by_name"] == "reviewer1"
+
+    # An order that is already late can still be edited as long as its date is untouched.
+    with sqlite3.connect(backend_main.AUTH_DB_PATH) as connection:
+        connection.execute("UPDATE work_orders SET due_date = '2020-01-01'")
+    updated = backend_main.update_work_order(
+        created["id"],
+        backend_main.WorkOrderUpdateRequest(status="in_progress", due_date="2020-01-01"),
+        user=order_workspace,
+    )
+    assert updated["assignee"] == "Ali Usta"
+
+    content = backend_main.export_work_orders_csv(user=order_workspace).body.decode("utf-8-sig")
+    header, row = list(csv.reader(io.StringIO(content), delimiter=";"))
+    values = dict(zip(header, row))
+    assert values["Sorumlu kişi"] == "Ali Usta"
+    assert values["Enlem"] == "40,84"
+    assert values["Açıklama"].startswith("'=1+1")
+
+
+def test_staff_after_photo_can_close_a_work_order(order_workspace):
+    report = new_report()
+    order_id = backend_main.create_work_order(
+        report["id"], backend_main.WorkOrderCreateRequest(department="Ulaşım"), user=order_workspace
+    )["id"]
+
+    def upload(captured=None):
+        return backend_main.upload_work_order_photo(
+            order_id, backend_main.WorkOrderPhotoRequest(photo_data=make_photo(captured)), user=order_workspace
+        )
+
+    def resolve():
+        return backend_main.decide_work_order_verification(
+            order_id, backend_main.WorkOrderVerificationRequest(verdict="resolved"), user=order_workspace
+        )
+
+    with pytest.raises(HTTPException) as not_completed:
+        upload()
+    assert not_completed.value.status_code == 409
+    backend_main.update_work_order(
+        order_id,
+        backend_main.WorkOrderUpdateRequest(status="completed", resolution_note="Araç kaldırıldı."),
+        user=order_workspace,
+    )
+
+    old_photo = upload("2020:01:01 10:00:00")
+    assert old_photo["captured_after_work"] is False
+    with pytest.raises(HTTPException) as too_old:
+        resolve()
+    assert too_old.value.status_code == 409
+
+    photo = upload()
+    assert photo["source"] == "upload"
+    assert photo["captured_after_work"] is True
+    stored = backend_main.get_work_order_photo(photo["id"], user=order_workspace)
+    assert Path(stored.path).read_bytes().startswith(b"\xff\xd8")
+    assert resolve()["status"] == "completed"
+    assert backend_main.work_order_by_id(order_id)["verification"]["verdict"] == "resolved"
+
+
+def test_login_is_paused_after_repeated_failures(order_workspace):
+    from types import SimpleNamespace
+
+    request = SimpleNamespace(client=SimpleNamespace(host="192.0.2.5"))
+
+    def login(password, client=request):
+        return backend_main.auth_login(client, LoginRequest(username="reviewer1", password=password))
+
+    codes = []
+    for _ in range(backend_main.LOGIN_MAX_FAILURES + 1):
+        with pytest.raises(HTTPException) as error:
+            login("wrong")
+        codes.append(error.value.status_code)
+    assert codes == [401] * backend_main.LOGIN_MAX_FAILURES + [429]
+    with pytest.raises(HTTPException) as still_paused:
+        login("secure-test-password")
+    assert still_paused.value.status_code == 429
+    other = SimpleNamespace(client=SimpleNamespace(host="192.0.2.6"))
+    assert login("secure-test-password", other).status_code == 200
+    key = ("192.0.2.5", "reviewer1")
+    backend_main.check_login_allowed(key, now=time.time() + backend_main.LOGIN_FAILURE_WINDOW_SECONDS + 1)
+    assert login("secure-test-password").status_code == 200
+
+
+def test_admin_can_reset_a_password_and_ends_that_users_sessions(order_workspace):
+    from types import SimpleNamespace
+
+    admin = {"id": backend_main.create_local_user("yonetici", "secure-admin-password", "admin"), "role": "admin"}
+    response = backend_main.auth_login(
+        SimpleNamespace(client=None), LoginRequest(username="reviewer1", password="secure-test-password")
+    )
+    token = response.headers["set-cookie"].split(";", 1)[0].split("=", 1)[1]
+    with pytest.raises(HTTPException) as short:
+        backend_main.update_user(
+            order_workspace["id"], backend_main.UserUpdateRequest(password="kisa"), user=admin
+        )
+    assert short.value.status_code == 400
+    result = backend_main.update_user(
+        order_workspace["id"], backend_main.UserUpdateRequest(password="yeni-uzun-parola"), user=admin
+    )
+    assert "password" not in result and "password_hash" not in result
+    assert backend_main.session_user(token) is None
+    assert backend_main.auth_login(
+        SimpleNamespace(client=None), LoginRequest(username="reviewer1", password="yeni-uzun-parola")
+    ).status_code == 200
+
+
+def test_hard_negative_groups_never_mix_between_training_and_measurement(tmp_path):
+    from scripts.train_duzce_cv import add_hard_negatives, hard_negatives_for_fold
+
+    frames = [(tmp_path / "a.jpg", "A"), (tmp_path / "b.jpg", "B")]
+    for path, _ in frames:
+        path.write_bytes(b"x")
+    assert hard_negatives_for_fold(frames, 0) == [frames[0][0]]
+    assert hard_negatives_for_fold(frames, 1) == [frames[1][0]]
+    for name in ("images", "labels"):
+        (tmp_path / "train" / name).mkdir(parents=True)
+    add_hard_negatives(tmp_path / "train", [frames[0][0]], 2)
+    labels = list((tmp_path / "train" / "labels").glob("*.txt"))
+    assert len(labels) == 2 and all(label.read_text() == "" for label in labels)
+
+
+def test_work_order_is_sent_to_a_person_and_keeps_its_history(order_workspace):
+    viewer_id = backend_main.create_local_user("viewer1", "secure-test-password", "viewer")
+    field_id = backend_main.create_local_user("saha1", "secure-test-password", "reviewer")
+    assert [item["username"] for item in backend_main.list_assignees(user=order_workspace)] == ["reviewer1", "saha1"]
+
+    report = new_report()
+    for unknown in (viewer_id, 9999):
+        with pytest.raises(HTTPException) as error:
+            backend_main.create_work_order(
+                report["id"],
+                backend_main.WorkOrderCreateRequest(department="Ulaşım", assigned_user_id=unknown),
+                user=order_workspace,
+            )
+        assert error.value.status_code == 422
+    assert backend_main.work_order_rows() == []
+
+    order_id = backend_main.create_work_order(
+        report["id"],
+        backend_main.WorkOrderCreateRequest(
+            department="Fen İşleri", job_type="relocate", assigned_user_id=field_id, due_date="2099-01-15",
+        ),
+        user=order_workspace,
+    )["id"]
+    backend_main.update_work_order(
+        order_id,
+        backend_main.WorkOrderUpdateRequest(status="in_progress", department="Ulaşım", assigned_user_id=0),
+        user=order_workspace,
+    )
+    # Saving the form without a change must not add an empty line to the history.
+    backend_main.update_work_order(
+        order_id, backend_main.WorkOrderUpdateRequest(resolution_note=""), user=order_workspace
+    )
+    order = backend_main.work_order_by_id(order_id)
+    assert order["job_type_label"] == "Direk, levha veya konteyner taşıma"
+    assert order["assigned_user_id"] is None
+    first, second = order["events"]
+    assert first["detail"] == "İş emri açıldı ve gönderildi: Fen İşleri · saha1"
+    assert (second["old_status"], second["new_status"]) == ("assigned", "in_progress")
+    assert "Birim: Fen İşleri → Ulaşım" in second["detail"]
+    assert "Çalışan: saha1 → boş" in second["detail"]
+    assert second["changed_by_name"] == "reviewer1"
+
+
+def test_work_order_csv_filters_by_receiver_and_open_dates(order_workspace):
+    dates = ("2099-01-15", "")
+    for due_date, user_id in zip(dates, (order_workspace["id"], 0)):
+        backend_main.create_work_order(
+            new_report()["id"],
+            backend_main.WorkOrderCreateRequest(department="Ulaşım", due_date=due_date, assigned_user_id=user_id),
+            user=order_workspace,
+        )
+    with sqlite3.connect(backend_main.AUTH_DB_PATH) as connection:
+        connection.execute("UPDATE work_orders SET due_date = '2020-01-01' WHERE due_date != ''")
+
+    def count(**filters):
+        body = backend_main.export_work_orders_csv(user=order_workspace, **filters).body.decode("utf-8-sig")
+        return len(list(csv.reader(io.StringIO(body), delimiter=";"))) - 1
+
+    assert count() == 2
+    assert count(receiver="me") == 1
+    assert count(receiver="Fen İşleri") == 0
+    assert count(status="open") == 2
+    assert count(status="late") == 1
+    assert count(status="today") == 0
+
+
+def test_public_problem_list_shows_only_confirmed_problems_without_private_fields(order_workspace, monkeypatch):
+    image = "data/expanded_coverage/images/a.jpg"
+    detections = [
+        {"id": key, "class_id": 2, "class_name": "obstacle", "confidence": 0.8, "bbox": [0, 0, 1, 1]}
+        for key in ("approved", "waiting")
+    ]
+    monkeypatch.setattr(backend_main, "load_records", lambda: [{"image": image, "detections": detections}])
+    monkeypatch.setattr(backend_main, "load_geo_points", lambda: [{"image": image, "latitude": 40.9, "longitude": 31.1}])
+    monkeypatch.setattr(backend_main, "load_statuses", lambda: {"approved": {"status": "approved"}})
+    waiting = new_report(description="Gizli kalması gereken açıklama")
+    ordered = new_report(latitude=40.85)
+    backend_main.create_work_order(
+        ordered["id"], backend_main.WorkOrderCreateRequest(department="Ulaşım"), user=order_workspace
+    )
+    problems = backend_main.public_problems()
+    assert sorted(item["status"] for item in problems) == ["assigned", "confirmed"]
+    assert {item["latitude"] for item in problems} == {40.85, 40.9}
+    allowed = {"category", "status", "latitude", "longitude", "district", "due_date", "updated_at"}
+    assert all(set(item) == allowed for item in problems)
+    assert waiting["id"] not in str(problems)
+
+
+def test_second_step_removes_unconfirmed_boxes_and_adds_sidewalk_problems(monkeypatch, tmp_path):
+    from PIL import Image
+
+    photo = tmp_path / "frame.jpg"
+    Image.new("RGB", (64, 36)).save(photo)
+
+    class Checker:
+        def check(self, image, candidates):
+            assert candidates == [[0, 0, 5, 5], [6, 6, 9, 9]]
+            return [{"class_id": 3, "class_name": "surface_problem", "confidence": 0.7, "bbox": [1, 2, 3, 4]}], [1]
+
+    detections = [
+        {"id": "ramp", "class_name": "curb_ramp", "bbox": [1, 1, 2, 2]},
+        {"id": "car", "class_name": "obstacle", "bbox": [0, 0, 5, 5]},
+        {"id": "pole", "class_name": "obstacle", "bbox": [6, 6, 9, 9]},
+    ]
+    assert backend_main.apply_sidewalk_check(photo, detections, "r1") == detections
+    monkeypatch.setattr(backend_main, "load_sidewalk_check", Checker)
+    result = backend_main.apply_sidewalk_check(photo, detections, "r1")
+    assert [item["id"] for item in result] == ["ramp", "pole", "frame-sidewalk-r1-0"]
+    assert result[-1]["accessibility_impact"] == "medium"
+
+
+def test_citizen_photo_suggestion_never_changes_the_report(order_workspace, monkeypatch):
+    report = new_report()
+    with pytest.raises(HTTPException) as missing:
+        backend_main.suggest_citizen_report_category(report["id"], user=order_workspace)
+    assert missing.value.status_code == 503
+
+    class Checker:
+        def suggest(self, image):
+            return "surface_problem", 0.55
+
+    monkeypatch.setattr(backend_main, "load_sidewalk_check", Checker)
+    before = backend_main.citizen_report_rows()
+    result = backend_main.suggest_citizen_report_category(report["id"], user=order_workspace)
+    assert result == {"category": "surface_problem", "confidence": 0.55, "certain": False}
+    assert backend_main.citizen_report_rows() == before
+
+
+def test_scan_merging_keeps_the_strongest_point_of_each_problem():
+    import numpy as np
+    from backend.sidewalk_check import merge_points, scan_points
+
+    points = [(0, 0), (60, 0), (400, 0), (800, 0)]
+    assert merge_points(points, np.array([0.7, 0.9, 0.8, 0.2]), 0.5, 150) == [1, 2]
+    small, large = scan_points(1024, 576), scan_points(2048, 1152)
+    assert [(x * 2, y * 2) for x, y in small] == large
+    assert all(200 < y < 576 for _, y in small)

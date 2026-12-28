@@ -232,6 +232,8 @@ reportForm.addEventListener("submit", async (event) => {
       reportMessage.textContent = `Bildiriminiz belediye ekibine iletildi. Referans numarası: ${reference}. Takip kodunuz: ${trackingCode} — “Bildirim takibi” bölümünden bu kodla durumu sorgulayabilirsiniz.`;
       trackingInput.value = trackingCode;
       await lookupTracking(result.tracking_code);
+      trackingMessage.textContent = `Bildiriminiz iletildi. Takip kodunuzu not edin: ${trackingCode}`;
+      location.hash = "takip";
     } else {
       reportMessage.textContent = `Bildiriminiz belediye ekibine iletildi. Referans numarası: ${reference}`;
     }
@@ -331,3 +333,125 @@ trackingForm.addEventListener("submit", (event) => {
   event.preventDefault();
   void lookupTracking(trackingInput.value);
 });
+
+/* Bölümler: bildir, takip, yakınımda */
+
+const problemStatusLabels = {
+  confirmed: "Onaylandı, iş emri bekliyor",
+  assigned: "İş emri açıldı",
+  in_progress: "Çalışma sürüyor",
+  completed: "Giderildi",
+};
+let nearbyMap = null;
+let nearbyMarkers = null;
+let nearbyProblems = [];
+let nearbyPosition = null;
+
+function showCitizenSection(name, focus = false) {
+  const known = [...document.querySelectorAll("[data-citizen-section]")].map((item) => item.dataset.citizenSection);
+  const current = known.includes(name) ? name : "bildir";
+  for (const section of document.querySelectorAll("[data-citizen-section]")) {
+    section.hidden = section.dataset.citizenSection !== current;
+  }
+  for (const link of document.querySelectorAll("[data-citizen-tab]")) {
+    if (link.dataset.citizenTab === current) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (current === "bildir") reportMap?.invalidateSize();
+  if (current === "yakinimda") void loadNearbyProblems();
+  if (focus) {
+    const heading = document.querySelector(`[data-citizen-section="${current}"] :is(h1, h2)`);
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+}
+
+function metersBetween(a, b) {
+  const rad = Math.PI / 180;
+  const x = (b.longitude - a.longitude) * rad * Math.cos(((a.latitude + b.latitude) / 2) * rad);
+  const y = (b.latitude - a.latitude) * rad;
+  return Math.hypot(x, y) * 6371000;
+}
+
+async function loadNearbyProblems() {
+  const status = document.querySelector("#nearbyStatus");
+  if (!nearbyMap && window.L) {
+    nearbyMap = window.L.map("nearbyMap", { maxBounds: DUZCE_MAP_BOUNDS, maxBoundsViscosity: 1 }).fitBounds(DUZCE_MAP_BOUNDS);
+    window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap contributors",
+    }).addTo(nearbyMap);
+    nearbyMarkers = window.L.layerGroup().addTo(nearbyMap);
+  }
+  nearbyMap?.invalidateSize();
+  try {
+    const response = await fetch("/api/public/problems");
+    if (!response.ok) throw new Error(`Liste yüklenemedi (${response.status}).`);
+    nearbyProblems = await response.json();
+    renderNearbyProblems();
+    if (nearbyMap && nearbyProblems.length && !nearbyPosition) {
+      nearbyMap.fitBounds(nearbyProblems.map((item) => [item.latitude, item.longitude]), { maxZoom: 15, padding: [30, 30] });
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+function renderNearbyProblems() {
+  const items = nearbyProblems.map((item) => ({
+    ...item,
+    distance: nearbyPosition ? metersBetween(nearbyPosition, item) : null,
+  }));
+  // Açık sorunlar önce; konum varsa en yakından başla.
+  items.sort((a, b) => (a.status === "completed") - (b.status === "completed")
+    || (a.distance ?? 0) - (b.distance ?? 0));
+  const open = items.filter((item) => item.status !== "completed").length;
+  document.querySelector("#nearbyStatus").textContent = items.length
+    ? `${open} açık, ${items.length - open} giderilmiş sorun var.`
+    : "Şu an onaylanmış bir sorun yok. Gördüğünüz bir sorunu “Sorun bildir” bölümünden gönderebilirsiniz.";
+  nearbyMarkers?.clearLayers();
+  for (const item of items) {
+    if (!nearbyMarkers) break;
+    window.L.circleMarker([item.latitude, item.longitude], {
+      radius: 8,
+      color: "#ffffff",
+      weight: 2,
+      fillColor: item.status === "completed" ? "#278267" : "#bd4d3e",
+      fillOpacity: 0.95,
+    }).bindPopup(`${escapeHtml(categoryLabels[item.category] ?? item.category)}<br>${escapeHtml(problemStatusLabels[item.status] ?? "")}`)
+      .addTo(nearbyMarkers);
+  }
+  document.querySelector("#nearbyList").innerHTML = items.slice(0, 30).map((item) => {
+    const facts = [
+      item.district,
+      item.distance === null ? "" : `${formatDistance(item.distance)} uzakta`,
+      item.due_date ? `hedef ${item.due_date.split("-").reverse().join(".")}` : "",
+    ].filter(Boolean).join(" · ");
+    return `<li>
+      <div><strong>${escapeHtml(categoryLabels[item.category] ?? item.category)}</strong><small>${escapeHtml(facts)}</small></div>
+      <span class="status-pill status-${item.status === "completed" ? "completed" : "assigned"}">${escapeHtml(problemStatusLabels[item.status] ?? "")}</span>
+      <a href="https://www.openstreetmap.org/?mlat=${item.latitude}&mlon=${item.longitude}#map=18/${item.latitude}/${item.longitude}" target="_blank" rel="noopener">Haritada aç</a>
+    </li>`;
+  }).join("");
+}
+
+document.querySelector("#nearbyLocate").addEventListener("click", () => {
+  const status = document.querySelector("#nearbyStatus");
+  if (!navigator.geolocation) {
+    status.textContent = "Bu tarayıcı konum almayı desteklemiyor.";
+    return;
+  }
+  status.textContent = "Konum izni bekleniyor…";
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    nearbyPosition = { latitude: coords.latitude, longitude: coords.longitude };
+    renderNearbyProblems();
+    nearbyMap?.setView([coords.latitude, coords.longitude], 15);
+  }, () => {
+    renderNearbyProblems();
+    status.textContent = `Konum alınamadı. ${status.textContent}`;
+  }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+});
+
+window.addEventListener("hashchange", () => showCitizenSection(location.hash.slice(1), true));
+showCitizenSection(location.hash.slice(1));

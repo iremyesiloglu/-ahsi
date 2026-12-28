@@ -27,6 +27,12 @@ import time
 from pathlib import Path
 from typing import Dict, List, Sequence, Tuple
 
+import numpy as np
+
+# Ultralytics 8.1 np.trapz kullanır; bu işlev NumPy 2.4 ile kaldırıldı.
+if not hasattr(np, "trapz"):
+    np.trapz = np.trapezoid
+
 CLASS_NAMES = ["curb_ramp", "missing_ramp", "obstacle", "surface_problem"]
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
@@ -59,6 +65,27 @@ def load_negative_frames(negatives_dir: Path, excluded_stems: Sequence[str]) -> 
         if not read_label_lines(label):
             stems.append(path.stem)
     return stems
+
+
+def load_hard_negatives(path: Path, root: Path) -> List[Tuple[Path, str]]:
+    """Reviewed false-alarm frames as (image path, measurement group) pairs."""
+    if not path or not path.is_file():
+        return []
+    items = json.loads(path.read_text(encoding="utf-8"))["frames"]
+    return [(root / item["image"], item["group"]) for item in items if (root / item["image"]).is_file()]
+
+
+def hard_negatives_for_fold(hard_negatives: Sequence[Tuple[Path, str]], fold_index: int) -> List[Path]:
+    """Each fold trains on one time-separated group, so false alarms can be counted on the other."""
+    group = "A" if fold_index % 2 == 0 else "B"
+    return [path for path, item_group in hard_negatives if item_group == group]
+
+
+def add_hard_negatives(train_dir: Path, images: Sequence[Path], repeat: int) -> None:
+    for index in range(max(1, repeat)):
+        for image in images:
+            shutil.copy2(image, train_dir / "images" / f"hard_r{index}_{image.stem}.jpg")
+            (train_dir / "labels" / f"hard_r{index}_{image.stem}.txt").write_text("", encoding="utf-8")
 
 
 def split_folds(stems: Sequence[str], fold_count: int) -> List[List[str]]:
@@ -109,6 +136,8 @@ def build_fold_dataset(
     negatives: Sequence[str],
     pos_repeat: int,
     neg_repeat: int,
+    hard_negatives: Sequence[Path] = (),
+    hard_repeat: int = 1,
 ) -> Path:
     root = datasets_root / "fold"
     _prepare_dirs(root)
@@ -126,6 +155,7 @@ def build_fold_dataset(
                 root / "train",
                 f"neg_r{repeat}_{stem}",
             )
+    add_hard_negatives(root / "train", hard_negatives, hard_repeat)
     for stem in val_positives:
         _copy_sample(labels_dir / "images", labels_dir / "labels", stem, root / "val", stem)
     return _write_dataset_yaml(root, has_val=bool(val_positives))
@@ -139,6 +169,8 @@ def build_final_dataset(
     negatives: Sequence[str],
     pos_repeat: int,
     neg_repeat: int,
+    hard_negatives: Sequence[Path] = (),
+    hard_repeat: int = 1,
 ) -> Path:
     root = datasets_root / "final"
     _prepare_dirs(root)
@@ -156,6 +188,7 @@ def build_final_dataset(
                 root / "train",
                 f"neg_r{repeat}_{stem}",
             )
+    add_hard_negatives(root / "train", hard_negatives, hard_repeat)
     return _write_dataset_yaml(root, has_val=False)
 
 
@@ -166,7 +199,10 @@ def train_model(dataset_yaml: Path, args: argparse.Namespace, run_name: str, val
 
     if args.threads > 0:
         torch.set_num_threads(args.threads)
-    model = YOLO(str(args.base_weights))
+    # Second stage: continue each run from its own earlier checkpoint, so a fold's
+    # validation frames stay unseen across both stages.
+    stage_one = args.stage_one_dir / f"{run_name}.pt" if args.stage_one_dir else args.base_weights
+    model = YOLO(str(stage_one))
     started = time.time()
     model.train(
         data=str(dataset_yaml),
@@ -175,6 +211,7 @@ def train_model(dataset_yaml: Path, args: argparse.Namespace, run_name: str, val
         batch=args.batch,
         device=args.device,
         workers=args.workers,
+        cache=True,  # decode each large street frame once, not on every mosaic
         optimizer="AdamW",
         lr0=args.lr0,
         lrf=0.1,
@@ -482,6 +519,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lr0", type=float, default=0.001)
     parser.add_argument("--pos-repeat", type=int, default=4)
     parser.add_argument("--neg-repeat", type=int, default=1)
+    parser.add_argument("--hard-negatives", type=Path, default=root / "results" / "hard_negatives.json")
+    parser.add_argument(
+        "--stage-one-dir",
+        type=Path,
+        default=None,
+        help="Folder with fold0.pt..foldN.pt and final.pt to continue from instead of --base-weights",
+    )
+    parser.add_argument("--hard-repeat", type=int, default=2)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--threads", type=int, default=0)
@@ -496,6 +541,7 @@ def main() -> None:
     positives = load_labelled_pool(args.labels_dir)
     negatives = load_negative_frames(args.negatives_dir, positives)
     folds = split_folds(positives, args.folds)
+    hard_negatives = load_hard_negatives(args.hard_negatives, Path(__file__).resolve().parent.parent)
     datasets_root = args.work_root / "datasets"
     print(
         f"[data] labelled positives {len(positives)}, negatives {len(negatives)}, folds {args.folds}",
@@ -514,6 +560,8 @@ def main() -> None:
             negatives,
             args.pos_repeat,
             args.neg_repeat,
+            hard_negatives_for_fold(hard_negatives, fold_index),
+            args.hard_repeat,
         )
         train_model(dataset_yaml, args, f"fold{fold_index}", validate=False)
         return
@@ -530,6 +578,8 @@ def main() -> None:
                 negatives,
                 args.pos_repeat,
                 args.neg_repeat,
+                hard_negatives_for_fold(hard_negatives, fold_index),
+                args.hard_repeat,
             )
             train_model(dataset_yaml, args, f"fold{fold_index}", validate=False)
 
@@ -547,6 +597,8 @@ def main() -> None:
         negatives,
         args.pos_repeat,
         args.neg_repeat,
+        [path for path, _ in hard_negatives],
+        args.hard_repeat,
     )
     final_weights = train_model(final_dataset_yaml, args, "final", validate=False)
     args.deploy_weights.parent.mkdir(parents=True, exist_ok=True)
@@ -570,9 +622,11 @@ def main() -> None:
             "labelled_frames": len(positives),
             "labelled_boxes": pooled["ground_truth_boxes"],
             "negative_frames": len(negatives),
+            "hard_negative_frames": len(hard_negatives),
             "recipe": {
                 "base_weights": str(args.base_weights.relative_to(Path(__file__).resolve().parent.parent)).replace("\\", "/"),
                 "epochs": args.epochs,
+                "continued_from_stage_one": bool(args.stage_one_dir),
                 "batch": args.batch,
                 "imgsz": args.imgsz,
                 "freeze_backbone_layers": args.freeze,
@@ -580,6 +634,7 @@ def main() -> None:
                 "lr0": args.lr0,
                 "positive_repeat": args.pos_repeat,
                 "negative_repeat": args.neg_repeat,
+                "hard_negative_repeat": args.hard_repeat,
                 "seed": args.seed,
             },
             "folds": cv["folds"],

@@ -1,0 +1,5246 @@
+{
+"note": "Gözle işaretlendi (tek kişi); ekip onayı bekliyor. x ve y sorunun karedeki piksel konumudur. sidewalk: null = kaldırım olup olmadığı belirsiz. Liste çekim sırasındadır.",
+"frames": [
+{
+"file": "duzce-gumusova-2071790913230224.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1190358489526807.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1086865516296839.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1252198192622136.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1804297207635302.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1376126070118409.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1954483742035914.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-734350029352430.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-2164542117376325.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-716163267953568.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1506795100490526.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-717115371116418.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1066631525572667.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1262278388454938.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-2884266978681706.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1673788423319178.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1120205543498427.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-754380570403095.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-733314336152275.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1784627862405057.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1318063403075002.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-803355595478681.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-1279280343818994.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-gumusova-744273211403987.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-714943721513736.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2478526752526743.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1257721495355193.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-24632426883032267.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1039057674915570.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1080855154002653.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1516778689729481.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1084253627145746.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4236157976614989.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-724932453840924.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1780578789530070.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-729982852974856.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-757836224075751.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-764709996110667.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1083022539916989.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-24111390591847170.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1092004308925311.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4393256557572380.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1166214052193178.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-773035555062882.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-25019920560931326.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1276293574086266.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1246924783541992.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2108339056355543.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-753134207170940.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-710863681814472.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1108220977874918.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-763538879448233.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1072361198371167.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1533793514665324.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-cilimli-713602528130717.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-762724673012369.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-3412680498874451.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-3258122434337551.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-774407008578207.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-758794443503516.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-716941377881328.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-2150564665447370.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1284121200018503.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1891898268045657.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1171545088145760.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1087049753378617.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-712163654973371.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-715331477987253.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1125532616176516.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-2241536622961622.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1357385536389629.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-2385280708554163.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1080064013708129.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1690526888302468.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1258479649404149.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1679390616797172.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-776386254818431.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-2168428980646379.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1409216750194942.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-753059480530554.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-2588627508136165.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-609467648901262.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1076040961157206.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-642188602239182.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-729885999969398.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1110042587683060.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1300658821400110.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-739843125309244.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1382340132863954.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1290956056029390.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-770910928609723.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1153191736635588.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-24445512778407482.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-607415742061860.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-2553285118352795.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-617233227667250.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1081470800106856.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-3415302918612216.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1997680244381957.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-735335112620643.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1993660244787224.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-652943910391366.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-720205420643557.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1270851161435139.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-cilimli-592409287274925.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 700.4575,
+"y": 373.25
+}
+]
+},
+{
+"file": "duzce-cilimli-731460329681356.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-3663052510662727.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-cilimli-788941763569320.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-2307329453033766.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1644702039538398.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-4489630234597625.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-2089230581600633.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1630468910956729.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1111612710784802.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1430914851453826.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 699.35,
+"y": 411.96000000000004
+}
+]
+},
+{
+"file": "duzce-cilimli-1425492912196187.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 583.0625,
+"y": 356.66
+}
+]
+},
+{
+"file": "duzce-cilimli-1104154948437884.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-cilimli-685359824490370.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-720882754337053.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-2469692780077539.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 649.5125,
+"y": 367.72
+}
+]
+},
+{
+"file": "duzce-cilimli-723832483770628.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1417519032839991.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-729332246748772.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-713108574969399.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-2012731682886527.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-631753426037462.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1256410109541317.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1798793101070264.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1727260764583583.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-585243427998690.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1432276611314076.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1287678976313713.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1804442950138906.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1101656928691045.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1451136625892460.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1447507273058746.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1442033867130134.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1248853559791703.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1430960994879489.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-632674759317069.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1243930726929718.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-995804115824837.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-728522356813025.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1126331986003957.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1288489209942877.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-666099635915498.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1253333616119568.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-770208728758596.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1298177485272723.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-737481032373254.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1453019335602429.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-24119547687697398.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-758158283818478.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1111664357731501.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-1117153253595390.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-cilimli-732869136265990.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1084652693656686.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1297379648496151.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1097169919032658.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-532545166547281.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1759205671376418.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-748332981440139.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2735688826635145.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1187638136454461.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1274630390743328.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-24445185675077520.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1267121768541082.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1202268911916289.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-772027115157853.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1449560066386367.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1081724384053208.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1308645884155342.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1976687196474399.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-745424068070552.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1079086160398514.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4077261565925056.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-755616410383126.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-717032024432364.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1258338145228401.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1458959225552883.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1085771720166963.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1300879854929732.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 749.1875,
+"y": 400.9
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-746360301473412.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-722476757437430.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1922374725227174.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-578033915388743.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1284933756621341.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1107488048147997.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-760931829729882.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1445139083465794.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3147562665399457.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1638451880165697.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2014149952755600.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-762683896271866.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1292552185780372.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-768527312373230.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1097664108694551.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1645971619447342.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1037160218582713.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 715.9625,
+"y": 367.72
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-2819828788202261.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1256309979533162.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1859608561276181.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-716745711334179.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-24080759491605463.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1296868092061515.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2116941615481918.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1077826997206055.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1351539309279359.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3803532129937765.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1323957125822821.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4203811099943165.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1081105343489702.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1734464733840654.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1811189993133432.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1165589758712785.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1262756418592787.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1085975200302286.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1482651983093565.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-761825749620624.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-622782914185805.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1320573176152736.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1454962339020049.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-731791142786909.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1458079955549998.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1288116113030161.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-734466242851451.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1452198349313341.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1249805290206915.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1103274618358052.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1251926666054237.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1293418872296749.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1447602959681541.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 732.575,
+"y": 400.9
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1046098614391189.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1247394433288648.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1137578641532512.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1672655266770003.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-719420134415446.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1677108283000862.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1086087506799184.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4202267249989207.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-748298701114578.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2566997523639005.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2091356378357776.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4417645768467047.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-24003675979292925.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-595124170319699.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-764709959235943.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1472795027413873.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1191692059392129.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1236828884431226.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2575868152767096.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1111078814409363.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1020737643276161.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-650358867348355.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-639119725871884.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2447822392259606.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-725875330411272.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1463167291774662.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1083918896504929.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1724603478158844.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-729726019683763.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1735381493772364.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-719663150963524.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1144679280804597.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1449211352882534.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1040900308215377.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1052086010411337.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1046241590996523.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1779942795997798.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1091291446293210.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1511819973561727.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1080665404076584.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-724809097136385.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-601978359633750.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1470943747133492.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1242147587383981.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1157774272777360.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-751970847324293.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-748216864281531.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1082267163349704.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1829101524340324.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1044699677821776.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2239614186470678.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4076257339297723.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2497779117287774.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1452695782589744.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-9685778674858478.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-24102959935993617.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1094144459328894.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-747992264746127.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-772749685415091.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1814850722467324.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1089939743070168.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1078756300900782.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1431897988054789.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1481557399648749.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-546713515100764.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-705701205800278.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-996542465766479.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-717291157949867.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1272078927897373.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-617822958030906.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1402519767639852.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1118458490333772.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-728481390161318.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2978578785647753.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-756501306791537.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2183974945445648.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1008956874471595.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3780594795574535.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1425563218488375.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1101736768548461.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1813307685959142.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-763924716034271.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1668078627152545.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1783492829225379.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1016086560601226.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1363572551376800.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1603984520559646.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-712448684924850.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1075976297841735.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1079269147052090.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-714217971481064.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 738.1125,
+"y": 389.84000000000003
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-720648500762909.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-976081507892391.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-594020643761286.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1132960565309476.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-619963567367005.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2149767758857412.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1642481620041298.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-755096094134734.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3076178999226534.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-734415786177810.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 697.135,
+"y": 389.84000000000003
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1408952503691653.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-698490279906660.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1374465476956526.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1394449218337859.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1277155700660082.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 754.725,
+"y": 445.14
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1807402616653356.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 660.5875,
+"y": 367.72
+},
+{
+"class": "surface_problem",
+"x": 738.1125,
+"y": 434.08000000000004
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-30372577595723080.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1025768372971302.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1062901755974755.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-760091710049453.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1292734242360620.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1108624797840208.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1400735604378361.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1674884733229361.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1443925516948549.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1754276318792430.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1481271526203697.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1250248069672824.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 549.8375,
+"y": 356.66
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-592754350569329.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1066798641776922.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 871.0125,
+"y": 400.9
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1171609484982630.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-796057346420908.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1630588438113543.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 807.885,
+"y": 395.37
+},
+{
+"class": "obstacle",
+"x": 597.46,
+"y": 373.25
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1393022635141838.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-24072852912324581.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1395021995086904.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-533244326478274.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1276397304209779.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1561918078116601.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1400855290994598.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 785.7349999999999,
+"y": 389.84000000000003
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-24108523442170539.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 832.25,
+"y": 400.9
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1463542884641993.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 682.7375,
+"y": 389.84000000000003
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1076424904044811.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-642007595618887.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 627.3625,
+"y": 378.78
+},
+{
+"class": "obstacle",
+"x": 608.535,
+"y": 369.932
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1812885206316792.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1996023507893597.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1463994054615796.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-733583162720501.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1264305331744307.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1092313972837680.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1173494051472878.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-656781370860771.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1087999992796593.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1674705609898875.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-688149117559519.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 832.25,
+"y": 445.14
+},
+{
+"class": "surface_problem",
+"x": 677.2,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1275399827274054.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 721.5,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1443422190136121.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1478799406456875.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 815.6375,
+"y": 389.84000000000003
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1182345800362539.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2141127373028917.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-757966620076585.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2165060930681274.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1282331326752842.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1383011859448090.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-10064128076973960.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-768098488901255.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2195676440902918.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1551629145806440.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2534808350223476.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1881779639050329.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1257040119400454.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1774183803185303.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-697864833246009.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1753806822190216.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1095399979164404.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-729904259967664.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1091842379319017.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-23926179930396749.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-790248036906733.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1061910756128959.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1970909510324198.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-780715390951704.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1464093378060311.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1651148318913378.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-24902237059362972.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-2221176991629602.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1111226347550872.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1448525289811498.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-24282216561412813.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1515020939661554.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1026212939592641.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-2128767244295914.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1309069513980614.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-24038670849158318.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1435169487630528.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-789561170060899.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1810109039940725.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-2007392656696847.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-642705325510802.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1387295142561395.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1807123943551074.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1419381476056702.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-761143389771865.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-2864292347088195.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-2475598832823288.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-728484503280772.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1768289517106755.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-776749724819927.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1093102998919989.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-593451260255096.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-758088406903595.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-973668198159751.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1466080248069134.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1299958918219734.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1079053967167215.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-9963714413755360.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-774660428571189.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1782840755939657.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-743778722148694.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1846013022689299.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1310964910454581.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-726357470115933.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1919754672114406.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-743164125121151.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-2834873050055864.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-734120626131266.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-732004342917430.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-777649041461039.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-2004378667044009.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1420368712627619.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-3120767618092368.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-4021226171527441.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1145283277438014.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-763972849489316.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1294070555471719.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 754.725,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-682261074854070.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 887.625,
+"y": 378.78
+},
+{
+"class": "surface_problem",
+"x": 776.875,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-1958527738319228.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 776.875,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-2255397668227195.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 787.95,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-721034010696195.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 826.7125,
+"y": 378.78
+},
+{
+"class": "surface_problem",
+"x": 754.725,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-1685679338812393.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 821.175,
+"y": 378.78
+},
+{
+"class": "surface_problem",
+"x": 760.2625,
+"y": 445.14
+}
+]
+},
+{
+"file": "duzce-akcakoca-1467479577582180.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1286617576167520.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1788632202537640.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-778129574653056.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1270084757864237.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 710.425,
+"y": 439.61
+}
+]
+},
+{
+"file": "duzce-akcakoca-643345261472539.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-772736445118375.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-740807131888176.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1774841426447720.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1309245797541187.jpg",
+"set": "map_2025",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-3713295582305371.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1247501123531693.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1637767330247653.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 710.425,
+"y": 389.84000000000003
+}
+]
+},
+{
+"file": "duzce-akcakoca-4337924739826851.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-725186703580118.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 776.875,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-516628594844398.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 776.875,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-1301375718275381.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 721.5,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-1395456455091042.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 776.875,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-755705453670565.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 776.875,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-751081533969575.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 616.2875,
+"y": 373.25
+},
+{
+"class": "surface_problem",
+"x": 754.725,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-749218800991167.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 754.725,
+"y": 423.02
+}
+]
+},
+{
+"file": "duzce-akcakoca-1106662508093125.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 787.95,
+"y": 400.9
+}
+]
+},
+{
+"file": "duzce-akcakoca-756288213525444.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-10088296094601583.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-1023713409954836.jpg",
+"set": "map_2025",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-akcakoca-663439506711654.jpg",
+"set": "map_2025",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-495622305000447.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-857074715224430.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-473226590652531.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 917.7,
+"y": 695.8
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-391624278693536.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1145360445964779.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-486060276063222.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-478992383213821.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-374124037493528.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-781320399244838.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-227421888816231.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1209841739445345.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-861120311413984.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 233.45000000000002,
+"y": 631.0
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-340217090860497.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-584300729217633.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4094610003979154.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-210382287568063.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-159706716168856.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3027700410847595.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-820421692245580.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-814313602856806.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2999484517001687.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-383520883145952.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-228241965770718.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-826685274891433.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1417532875265174.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-342761143859778.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-272703464292699.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-5512718582133905.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3936864473097626.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-774383536777582.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2574667832827421.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-263498422140488.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-742887746392354.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1049847085540448.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-305098437897201.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-530587554620290.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-805585250353340.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-165243292214560.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-325539292426528.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-158188992942885.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-942221053015635.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-195132192471319.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-587776562609091.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1131929923956018.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-544772263571914.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-298309358463798.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-745332446138616.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1699756100220151.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-540427860289730.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1154186321749854.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-183541996888223.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-308051194155715.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-257569546162878.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-884789228771243.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4099910556713643.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2278814208918345.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-135957038593449.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-554106542668000.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1355837611476757.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-524219802318499.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-469732244087381.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-505524510599341.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-467630281193870.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-320695872902216.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4108506555854190.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-650372552499091.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-328187648701954.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2936035489976625.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-173916474662307.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-313753706902312.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-160308946053136.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1149128568933751.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2937758796504965.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2900073873613728.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-159209676170981.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3015682602088750.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4586853964677452.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-330196385365046.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-907059933477489.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-479375813371782.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1215605188893328.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-400329714352115.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1157010401484872.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1377258205967057.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-287541166382536.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-251837796712070.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 990.1500000000001,
+"y": 412.3
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1126313007891420.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-534447151050825.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 772.8000000000001,
+"y": 412.3
+},
+{
+"class": "obstacle",
+"x": 985.32,
+"y": 428.5
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-179032664024987.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-255406666379559.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-140067348171669.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1261937077554088.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-219537683069571.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-483167779633826.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1125831961247137.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-297922725307277.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-254209286460506.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-179442237518040.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4000502690026383.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1455471378126635.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-382771423057358.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-318559343089284.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3868048783304398.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-807885213188608.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-833045277304163.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3983073481768902.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4016935831715518.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 740.6,
+"y": 404.2
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-826426644936460.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-348751006667740.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4252458114797724.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-786690355568909.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-475605613540086.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1156680991478655.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-166916525378151.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-300515715030686.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-309072637487012.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-151138140266300.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-543580767050935.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2809199166077292.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-316958123203044.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 743.82,
+"y": 420.4
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-310756860534813.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3046819558871392.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-328967398618918.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-926129108171512.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-499251321277444.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-400425951019124.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-525999921754742.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 156.17000000000002,
+"y": 444.70000000000005
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1162725514151841.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-797808610870737.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 318.78000000000003,
+"y": 417.16
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-4189244367792678.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-958747491625686.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4127002307346391.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2948193968784293.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-522499472217226.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1218858018532606.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1749181331923650.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 724.5,
+"y": 436.6
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-2282064578592553.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-181982950504946.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-286410526525756.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-513539133392963.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1545547579222043.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-770159110328014.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-160792139263317.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4336807692998356.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1155232268235706.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1123652878108863.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3103172593261352.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-304669571130689.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-808456399781709.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-224252165865157.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-244803290756984.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-795480717998214.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-295635945402580.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-484693022645150.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1364241403947389.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3946152382164686.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-146816040823936.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-543615980358351.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-246202000596332.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-627843581469288.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-826433101611213.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-376341517151420.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-505057880620006.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 805.0,
+"y": 436.6
+},
+{
+"class": "obstacle",
+"x": 917.7,
+"y": 428.5
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-889094601669886.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-430359328151989.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 676.2,
+"y": 404.2
+},
+{
+"class": "obstacle",
+"x": 893.5500000000001,
+"y": 412.3
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-3961914813889075.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2579142885728252.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2851243631802537.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1404004156652572.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-530089064677776.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-301316294965067.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-899669793924367.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1429408044080913.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2848436832136779.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-479049889843198.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-304760101123712.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 869.4000000000001,
+"y": 420.4
+},
+{
+"class": "surface_problem",
+"x": 901.6,
+"y": 452.8
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-493433392110038.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-481950003019557.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-319787812932719.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-173468988042684.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-976897239784386.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-503888177723167.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-533608314671816.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2847103068882242.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-820537881903703.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1218812835222197.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-381910989812743.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 866.1800000000001,
+"y": 436.6
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-296288635530468.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-179622944088244.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 209.3,
+"y": 460.9
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-498578828014760.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-259336499315199.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 877.45,
+"y": 485.20000000000005
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-468623297745560.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-545077399981112.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-482250673049263.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-771881783492614.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-182198463791151.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 788.9000000000001,
+"y": 428.5
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-523243305469703.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1241859502899677.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-6134733053218900.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-305492237730544.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-274667604356699.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-492123638599101.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3892659417520615.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-788657035370865.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-517695569381609.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-561093801713979.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-299822808346665.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-199593545316354.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-514814366200818.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-489708389046105.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-306729710944227.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-803705980350912.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 676.2,
+"y": 469.6
+},
+{
+"class": "obstacle",
+"x": 563.5,
+"y": 429.1
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-150674696963615.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-480401096548387.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 845.25,
+"y": 445.3
+},
+{
+"class": "obstacle",
+"x": 708.4000000000001,
+"y": 445.3
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-604737543818013.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-818060102449750.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-797209694254947.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-784621905523010.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-127797152657118.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-275260757656909.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-513222856705359.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-504106734354032.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-163863545675441.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-941810376616114.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-818594199052925.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-156305203044131.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3902110709910112.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-932869904157683.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3810569805738862.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 966.0000000000001,
+"y": 469.6
+},
+{
+"class": "surface_problem",
+"x": 756.7,
+"y": 485.8
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-260219239187198.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 816.2700000000001,
+"y": 461.5
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-2957851424460545.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-213450933922540.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 901.6,
+"y": 502.0
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-192919739345326.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-541994643486827.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 869.4000000000001,
+"y": 453.4
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1909613372541055.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1130856817436412.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-141741551308626.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "surface_problem",
+"x": 805.0,
+"y": 493.9
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-488908602346183.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-491673475276277.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-464852324614042.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1168080853654311.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-514507926575424.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-776483069719499.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-796119044353302.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-327426102319659.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2658264274475801.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-310899690530705.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-807835413184917.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-864136934452568.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-488186215723857.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-896195404293677.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-555335999183973.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-3747768671996322.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-800928704127358.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1185379161903534.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-227646208799757.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-830235644570031.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-497353128266059.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2823856474535893.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-273113347847755.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-185073106849956.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-506204603909786.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-2897330247176399.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-526554138346505.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-142439791264688.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1161941284234794.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1728261330700028.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-961743227910354.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-534107304276901.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-325654509005019.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-160648109402579.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-186446056590479.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 732.5500000000001,
+"y": 460.9
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-1177210082755054.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-329491402095079.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1389306181444892.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1100885823730347.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-330104975403951.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1538739186328831.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1139769436502500.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 877.45,
+"y": 509.5
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-188460689711344.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-172791764796177.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 869.4000000000001,
+"y": 460.9
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-302484754943758.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-303351674707399.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1086422458548196.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-320512222803250.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-394873498340622.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-147450287366052.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-528437671865522.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-302826464817613.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-255451366352028.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-290859632692547.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-320932752768565.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-145335484196812.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": true,
+"problems": [
+{
+"class": "obstacle",
+"x": 837.2,
+"y": 452.8
+}
+]
+},
+{
+"file": "duzce-duzce-merkez-500564834404807.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-308565134158093.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1321316058263297.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-174763107887857.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-134348328651326.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1655767901287436.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-516352979395307.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-770388900317881.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-184147636934728.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": null,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-4046014912185701.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-982891295785739.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-307212704231236.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-753391215341895.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1304577234434700.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+},
+{
+"file": "duzce-duzce-merkez-1111858640299665.jpg",
+"set": "merkez_2019_2020",
+"sidewalk": false,
+"problems": []
+}
+]
+}

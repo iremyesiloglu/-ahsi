@@ -26,7 +26,7 @@ Düzce sokak görsellerinden kaldırımla ilgili dört sınıfı tespit eden YOL
   doğrulamaya ve son modelin eğitimine kullanır; ayrı, hiç dokunulmamış bir test
   kümesi artık yoktur. Dürüst ölçüm, her karenin hiç görmediği kat modeliyle
   puanlandığı kat dışı (out-of-fold) tahminlerden gelir.
-- `data/external_finetune_yolo`: 290 açık kaynak görsel (Roboflow Universe, CC BY 4.0)
+- `data/external_finetune_yolo`: 290 dış görsel (kaynaklar ve lisanslar: `docs/egitim_verisi_kaynaklari.md`)
   ile eski birleşik eğitim kümesinin hazırlığı (371 eğitim / 51 doğrulama görseli).
   İçindeki 6 Düzce pozitifi yukarıda anlatılan sahte etiketli karelerin kopyasıdır;
   `runs/train/accessibility_combined` temel modelini üretmek için kullanıldı, yeni
@@ -47,8 +47,11 @@ Düzce sokak görsellerinden kaldırımla ilgili dört sınıfı tespit eden YOL
   Kural gereği 2025-01-01 öncesi ve çekim tarihi bilinmeyen kareler uygulamada
   gösterilmez; eski metadata `metadata_before_2025-01-01.json` arşivindedir.
   Paketteki `results/inference_results.json` dosyasında 489 karenin analizi
-  hazırdır: 43 karede 47 sorun bulgusu (28 `surface_problem`, 19 `obstacle`),
-  tamamı inceleme bekler. Paneldeki **Konum ara** özelliğiyle canlı eklenen
+  hazırdır: iki adımlı taramada 111 bulgu (65 `surface_problem`, 46 `obstacle`).
+  Bunların 34'ü gözle işaretlenmiş bir sorunun üzerindedir. İkinci adım bu karelerin
+  etiketleriyle de eğitildiği için bu sayı başarı ölçümü değildir; ölçüm aşağıdaki
+  "İki adımlı tespit" bölümündedir. Yalnızca YOLO aynı karelerde 5 bulgu veriyordu
+  ve hiçbiri kaldırım sorunu değildi. Paneldeki **Konum ara** özelliğiyle canlı eklenen
   kareler `data/place_queries/` altında tutulur; bu taban sayılara dahil değildir.
 - Model eğitimi ve ölçümü için kullanılan 16 etiketli Düzce karesi (2019–2020
   tarihli) haritada, galeride ve bulgu kuyruğunda görünmez; yalnızca veri kümesi
@@ -68,6 +71,8 @@ venv\Scripts\python.exe scripts\train_duzce_cv.py
 # tek kat eğitmek veya yalnızca kat dışı ölçüm + son modeli üretmek için:
 venv\Scripts\python.exe scripts\train_duzce_cv.py --only-fold 0
 venv\Scripts\python.exe scripts\train_duzce_cv.py --final
+# yayındaki model: önceki kat ağırlıklarından 6 epoch daha, zor negatiflerle (önce --only-fold 0..3, sonra --final; runs\old_cv içinde önceki eğitimin fold0..3.pt ve final.pt dosyaları olmalı)
+venv\Scripts\python.exe scripts\train_duzce_cv.py --final --epochs 6 --stage-one-dir runs\old_cv
 # isteğe bağlı: bir ağırlığı Ultralytics val ile sınıf bazlı ölç (son model kendi eğitim kümesinde yanıltıcı sonuç verir)
 venv\Scripts\python.exe scripts\evaluate_model.py --weights runs\train\accessibility_finetune\weights\best.pt --data-dir data\heldout_eval --imgsz 640
 venv\Scripts\python.exe scripts\generate_map.py
@@ -83,7 +88,7 @@ seed 42). Katın kendi 4 karesi eğitimde hiç görülmez. Dört katın kat dı�
 tahminleri birleştirilerek 16 karenin tamamı için dürüst precision, recall,
 mAP@0.5, mAP@0.5:0.95 ve 0,10 güven eşiğindeki kutu/doğru tespit sayıları
 `results/fine_tune_metrics.json` dosyasına yazılır. Ardından aynı tarifle 16
-etiketli karenin tamamı + 46 negatif üzerinde son model eğitilir ve uygulamanın
+etiketli karenin tamamı + 46 negatif + 41 zor negatif üzerinde son model eğitilir ve uygulamanın
 okuduğu `runs/train/accessibility_finetune/weights/best.pt` yoluna kopyalanır.
 Son model ölçüm kümesini de gördüğü için dürüst tahmin kat dışı (CV) sonuçlarıdır;
 ayrı, dokunulmamış test kümesi yoktur. `--only-fold N` yalnızca o katı eğitir,
@@ -92,6 +97,47 @@ son modeli üretir. Eski `scripts/train_finetune.py` yalnızca temel modelin
 hazırlık betiği olarak durur. `scripts/evaluate_model.py` herhangi bir ağırlığı
 herhangi bir Düzce etiket klasöründe Ultralytics `val` ölçümüyle değerlendirir ve
 sınıf başına sonuçları da yazar; sınıf o derlemde hiç yoksa sıfır gösterir.
+
+### İki adımlı tespit
+
+1. **YOLO** (dört sınıf) kareyi tarar.
+2. **Kaldırım kontrolü** (`backend/sidewalk_check.py`) önce karede kaldırım olup
+   olmadığına bakar. Kaldırım varsa YOLO'nun `obstacle` ve `surface_problem`
+   kutularını doğrular veya eler, sonra yol kenarını parça parça tarayıp YOLO'nun
+   kaçırdığı engel ve bozuk zemini ekler. Eklenen kutu sorunun yaklaşık yeridir.
+   Rampa sınıflarına dokunmaz. Kararı yine çalışan verir.
+
+Görsel özellikleri DINOv2-small (Meta, Apache-2.0) çıkarır. Üstündeki küçük
+sınıflandırıcılar Project Sidewalk doğrulama fotoğrafları ve gözle işaretlenmiş Düzce
+kareleriyle (`results/sidewalk_labels.json`: 797 kare, 79 sorun) eğitilir. Bu etiketleri
+tek kişi koydu; ekip onayı bekliyor. 308 eski kare (2019-2020) yalnızca eğitimdedir,
+haritada görünmez.
+
+Ölçüm (`results/sidewalk_check_metrics.json`), Temmuz 2025 tarihli 323 karede ve 45
+gerçek sorunda yapıldı; her kareyi, onu eğitimde görmemiş sınıflandırıcı puanladı:
+
+| Yöntem | Bulgu | Doğru bulgu | Yakalanan sorun |
+|---|---|---|---|
+| Yalnızca YOLO | 4 | 0 | 0 / 45 |
+| İki adım, hiç görülmemiş yol | 47 | 9 (%19) | 10 / 45 (%22) |
+| İki adım, yakını görülmüş yol | 43 | 10 (%23) | 13 / 45 (%29) |
+
+Yani yeni bir yolda beş bulgudan yaklaşık dördü yanlıştır ve sorunların çoğu kaçar.
+Kaldırım süzgeci 100 kaldırımlı karenin 67'sini geçirir. Kaldırım olup olmadığı belirsiz
+166 kare ölçüme girmedi. Eşikler aynı ölçüme bakılarak seçildiği için sonuç biraz
+iyimser olabilir. `missing_ramp` için Düzce'de ikinci adım yoktur.
+
+Vatandaş fotoğrafındaki tür önerisi Project Sidewalk'un ayrı test fotoğraflarında
+(1860 adet, üç tür) %84 doğrudur. Düzce'de vatandaş fotoğrafıyla ölçülmedi.
+
+Eğitim (DINOv2 ağırlığı ve Project Sidewalk fotoğrafları ayrıca indirilir; betik
+`safetensors` paketini ister, uygulamanın çalışması için gerekmez):
+
+```powershell
+venv\Scripts\python.exe scripts\train_sidewalk_check.py --dinov2 <model.safetensors> --project-sidewalk <klasör> --old-frames <klasör>
+```
+
+`runs/train/sidewalk_check/model.pt` yoksa uygulama yalnızca YOLO ile çalışır.
 
 `results/map.html` dosyasını tarayıcıda açarak örnek noktaları görüntüleyebilirsiniz.
 
@@ -114,7 +160,7 @@ postane, üniversite, kamu ofisi), parkları, okul/anaokullarını, cami/ibadet
 yerlerini, pazar/süpermarket/AVM'leri ve spor tesisi/fitness/oyun alanlarını
 alır; ayrıca en az üç uygun vatandaş bildiriminin bulunduğu yaklaşık 500
 metrelik hücreleri önceliklendirir. Bu hücreler yalnızca yerelde hesaplanır;
-tekil bildirim koordinatları dış servislere gönderilmez. Her öncelik noktasının
+bu komut tekil bildirim koordinatlarını dış servislere göndermez. Her öncelik noktasının
 varsayılan 150 m (`--poi-radius` ile değiştirilebilir; paketteki 489 kare
 `--poi-radius 300` ile toplandı) yakınındaki küçük Mapillary
 alanlarından ilçe başına hedefe kadar örnekler. Kare seçimi güncelliğe göre
@@ -144,13 +190,19 @@ venv\Scripts\python.exe -m pip install -r requirements.txt
 venv\Scripts\python.exe -m uvicorn backend.main:app --host 0.0.0.0 --port 8502
 ```
 
-Arayüz: `http://localhost:8502` — giriş ekranı, dört sekmeli belediye paneli
-(**Harita / Bulgular / İş emirleri / Bildirimler**) ve ayrı bir vatandaş bildirim formu
+Arayüz: `http://localhost:8502` — giriş ekranı, belediye paneli
+(**Bugün / Harita / Bulgular / İş emirleri / Bildirimler**, yöneticide ayrıca **Kullanıcılar**) ve ayrı bir vatandaş bildirim formu
 (`/citizen-report.html`). Sekmelerdeki sayılar `GET /api/overview` adresinden
 gelir: **Bulgular** bekleyen bulguları, **İş emirleri** açık iş emirlerini,
 **Bildirimler** yeni vatandaş bildirimlerini gösterir.
 
 ### Senaryo
+
+Uygulama adresi açıldığında vatandaş için üç seçenek (**Sorun bildir**,
+**Bildirimimi takip et**, **Yakınımdaki sorunlar**) ve belediye çalışanı girişi
+görünür. Giriş yapan çalışan **Bugün** ekranıyla başlar: kendisine gelen işler,
+geciken ve bugün bitecek işler, yeni bildirimler ve incelenecek bulgular. Her satır
+ilgili kaydı açar.
 
 1. **Haritadan yer seç.** Harita sekmesinde Düzce'nin sekiz ilçesi tıklanabilir
    alanlar olarak görünür. İlçeye tıklanınca o ilçenin görselleri haritanın üstünde
@@ -216,8 +268,17 @@ gelir: **Bulgular** bekleyen bulguları, **İş emirleri** açık iş emirlerini
    yalnızca oradakileri): **Bekleyen / Elendi / İş emrinde / Tümü**. Karttaki
    **İncele** düğmesi görseli bulgusuyla birlikte açar.
    - **Onayla:** Bulgu onaylanır; isteğe bağlı saha notu yazılabilir. Onaylanan
-     bulgu için aynı panelde **İş emri oluştur** formu açılır (sorumlu birim,
-     öncelik Normal/Acil, hedef tarih).
+     bulgu için aynı panelde **İş emri oluştur** düğmesi görünür. Kararı kimin, ne
+     zaman verdiği panelde "Onaylayan" veya "Eleyen" satırında yazar.
+   - **İş emri penceresi:** Solda sorunun fotoğrafı (model bulgusunda kutuyla
+     işaretli), kaynağı, çekim tarihi ve konumu durur. Sağda dört soru vardır:
+     **Ne yapılacak?** (iş türü, başlık, ekibe açıklama), **Kime gidecek?** (birim,
+     çalışan, saha ekibi), **Nerede?** (adres), **Ne zamana kadar?** (son tarih,
+     öncelik). Sorun türüne göre iş türü, birim, başlık ve açıklama önerilir;
+     hepsi değiştirilebilir ve elle yazılan metnin üzerine yazılmaz. Alt satır işin
+     kime gideceğini gösterir. Seçilen çalışan işi **Bugün** ekranında görür;
+     uygulama e-posta veya SMS göndermez. Birim adları örnektir. Geçmiş tarih kabul
+     edilmez. **Konumdan bul** adresi OpenStreetMap'ten getirir.
    - **Ele:** Eleme nedeni seçilir (Yanlış sınıf / Kutu konumu hatalı / Arka plan /
      gölge / Diğer). Bulgu **Elendi** sekmesine geçer; **Geri al** ile kuyruğa
      dönebilir.
@@ -225,11 +286,17 @@ gelir: **Bulgular** bekleyen bulguları, **İş emirleri** açık iş emirlerini
    - İş emri oluşturulan bulgu **İş emrinde** sekmesine geçer; panelde
      **İş emrine git** düğmesi görünür. Aynı bulgu için ikinci iş emri açılamaz.
 4. **İş emirlerini takip et.** Model bulgusu veya vatandaş bildiriminden açılan tüm iş
-   emirleri tek listede toplanır. Sekmeler **Tümü / Atandı / Çalışma sürüyor /
-   Tamamlandı**; kartta iş emri numarası, öncelik, hedef tarih, kaynak ve (varsa)
-   koordinat bağlantısı bulunur. Sorumlu birim, öncelik, durum, hedef tarih ve
-   çözüm/saha notu aynı karttan güncellenir; **Tamamlandı** seçilirken saha notu
-   zorunludur. **Tamamlandı** durumundaki iş emrinde **Yeni fotoğrafla doğrula**
+   emirleri tek listede toplanır. Sekmeler **Tümü / Açık / Geciken / Bugün bitecek /
+   Atandı / Çalışma sürüyor / Tamamlandı**; **Kime gitti** listesi birime veya
+   "Bana gelenler"e göre süzer. Kartta fotoğraf, tarihi, iş emri numarası, ne
+   yapılacağı, kime gittiği, yeri, son tarihi, vatandaşın açıklaması ve **Durum
+   geçmişi** (kim, ne zaman, neyi değiştirdi) bulunur; tarihi geçen iş "gecikti" diye işaretlenir.
+   Kartta sıradaki tek adım düğme olarak durur: **Çalışmayı başlat**, sonra **İşi
+   tamamla**. Diğer alanlar **Bilgileri düzenle** altından değişir. İş
+   tamamlanırken yapılan işin yazılması zorunludur, "sonra" fotoğrafı aynı
+   pencereden eklenebilir. Ekip fotoğrafı ilk fotoğrafla yan yana gösterilir ve
+   **Sorun giderildi** kararı verilebilir. Mapillary anahtarı tanımlıysa ayrıca
+   **Yeni fotoğrafla doğrula**
    düğmesi aynı noktanın güncel Mapillary sokak fotoğrafını getirir, ilk kareyle
    yan yana gösterir ve **Sorun giderildi** / **Sorun devam ediyor** kararını
    kaydeder; "devam ediyor" iş emrini yeniden **Çalışma sürüyor** durumuna alır.
@@ -237,8 +304,8 @@ gelir: **Bulgular** bekleyen bulguları, **İş emirleri** açık iş emirlerini
    seçilemez (sunucu 409 döner); yalnızca **Sorun devam ediyor** kaydedilebilir.
    Model bulgusu iş emirlerindeki **Kareyi incele** düğmesi ilgili kareyi açar.
    **Bildirimler** sekmesi vatandaş bildirimlerini durumlarına göre listeler: yeni bildirim
-   **İncelemeye al** veya **Uygun değil** yapılır; incelemedeki bildirim için
-   **İş emri oluştur** formu açılır. Her bildirim kartında vatandaşa verilen takip
+   için doğrudan **İş emri oluştur** denebilir ya da bildirim **İncelemeye al** veya
+   **Uygun değil** yapılır. Her bildirim kartında vatandaşa verilen takip
    kodu görünür.
 
 Örnek sunum akışı: giriş yap → haritada bir ilçeye veya noktaya tıkla → görseli
@@ -251,7 +318,7 @@ durumu **Çalışma sürüyor** ve **Tamamlandı** yap → **İş emirlerini CSV
   (`runs/train/accessibility_finetune/weights/best.pt`) ile çalışır ve güven eşiği
   sabittir: **0.10** (`CONFIDENCE`). Arayüzde eşik değiştirici yoktur. Bu ağırlık
   `scripts/train_duzce_cv.py --final` ile 16 etiketli Düzce karesi (4 kez tekrar)
-  ve 46 boş negatif üzerinde, temel model
+  ve 46 boş negatif ile 41 zor negatif üzerinde, temel model
   `runs/train/accessibility_combined/weights/best.pt` (epoch 29) omurgası
   dondurularak ince ayarlanır. Eski 6 sahte pozitif kare artık eğitimde yoktur.
 - Analiz iki yolla yapılır: seçili ilçe, konum türü veya alandaki **analiz
@@ -286,56 +353,71 @@ durumu **Çalışma sürüyor** ve **Tamamlandı** yap → **İş emirlerini CSV
   kanıtlamaz; uygulama doğrulanmış belediye envanteri veya rota planlayıcısı değildir.
 - Kayıtlı model ölçümleri (`results/fine_tune_metrics.json`, 4 katlı çapraz
   doğrulama, 16 etiketli Düzce karesi / 57 kutu, 640 px): her kare, eğitimde hiç
-  görmediği kat modeliyle uygulamanın `predict` hattı kullanılarak puanlandı
-  (güven 0,001'de tüm kutular sıralanır, 101 noktalı AP, yalnızca gerçek kutusu
-  olan sınıflar ortalanır). Kat dışı sonuç: precision %19,0, recall %31,6,
-  mAP@0.5 **0,135**, mAP@0.5:0.95 **0,054**; katların mAP@0.5'i 0,193–0,512.
-  Sınıf başına mAP@0.5: `surface_problem` 0,319, `missing_ramp` 0,147,
-  `obstacle` 0,076, `curb_ramp` 0,000 (3 kutu var, eşleşen tahmin yok).
-  Aynı ölçüm hattı eski epoch 29 ağırlığında mAP@0.5 0,0001 veriyordu. Sabit
-  0,10 eşiğinde eski model 16 karede yalnızca 2 kutu (1 kare, 0 doğru) üretirken
-  yeni kat dışı model 10 karede 16 kutu üretti; bunların 6'sı doğru
-  (precision %37,5, recall %10,5). Paketteki 489 güncel karenin taramasında
-  model 43 karede 47 sorun bulgusu üretti (28 `surface_problem`, 19 `obstacle`;
-  en düşük güven 0,10, medyan 0,14, en yüksek 0,60); hiçbir bulgu otomatik
-  onaylanmadı. Temel modelin birleşik doğrulama kümesindeki epoch 29
-  skoru (precision %91,5, recall %57,5, mAP@0.5 0,744) ağırlıklı olarak açık
-  kaynak görsellerden gelir ve Düzce başarımını göstermez. 16 etiketli kare
-  hâlâ çok küçüktür, etiketler kaba araç çekimidir ve son model bu 16 kareyi
-  gördüğü için dürüst tahmin yalnızca kat dışı sonuçtur; ayrı dokunulmamış test
-  kümesi yoktur. Bu nedenle sistem "insan onaylı karar desteği" olarak sunulur;
-  otomatik tespit iddiası yoktur ve her bulgu saha doğrulaması gerektirir.
+  görmediği kat modeliyle puanlandı (güven 0,001'de tüm kutular sıralanır, 101
+  noktalı AP, yalnızca gerçek kutusu olan sınıflar ortalanır).
+
+  | Ölçüm (kat dışı) | Önceki model | Zor negatiflerle |
+  | --- | --- | --- |
+  | mAP@0.5 | 0,135 | 0,154 |
+  | mAP@0.5:0.95 | 0,054 | 0,067 |
+  | Precision / recall (en iyi F1) | %19,0 / %31,6 | %30,2 / %22,2 |
+  | 0,10 eşiğinde kutu / doğru kutu (57 gerçek kutu) | 16 / 6 | 34 / 9 |
+  | `surface_problem` mAP@0.5 | 0,318 | 0,427 |
+  | `missing_ramp` mAP@0.5 | 0,147 | 0,139 |
+  | `obstacle` mAP@0.5 | 0,076 | 0,052 |
+  | `curb_ramp` mAP@0.5 | 0,000 | 0,000 |
+  | Eğitimde görülmeyen güncel karelerde bulgu (dört katın toplamı) | 294 | 28 |
+
+  mAP farkı 16 karelik küme için küçüktür ve kesin iyileşme kanıtı sayılmaz. Açık
+  değişiklik, güncel yol karelerindeki bulguların azalmasıdır. Model hâlâ zayıftır:
+  57 gerçek kutudan 0,10 eşiğinde yalnızca 9'unu bulur. Sistem "insan onaylı karar
+  desteği" olarak sunulur; her bulgu saha doğrulaması gerektirir.
+- **Zor negatifler:** `results/hard_negatives.json`, önceki modelin sorun sandığı
+  ama gözle bakıldığında kaldırım sorunu görülmeyen 41 kareyi listeler. Bu
+  değerlendirmeyi yapay zekâ yardımcısı yaptı; proje ekibinin karelere bakıp
+  onaylaması gerekir. Kareler çekim zamanına göre iki gruba ayrıldı ve her kat,
+  eğitiminde kullanmadığı grupta ölçüldü. Son model iki grubu da gördüğü için 489
+  karedeki 5 bulgu bağımsız bir ölçüm değildir.
 - Klavye: açık görselde `←` / `→` bulgular arasında geçer; alan çizimi sırasında
   `Escape` çizimi iptal eder.
 - **Özeti indir (CSV)** seçili ilçe/konum türü/alanın sınıf dağılımını
   (Kapsam, Güven eşiği, Bulgu sınıfı, Toplam, Onaylı, Bekleyen, Hatalı)
   `duzce_bolge_tarama_ozeti.csv` olarak indirir. **İş emirlerini CSV indir**
   (`GET /api/work-orders/export.csv`) seçili durum sekmesi, ilçe veya harita
-  alanına göre 15 sütunlu, UTF-8 (BOM'lu) dosya üretir; son sütun
+  alanına göre 20 sütunlu, UTF-8 (BOM'lu) dosya üretir. Sütunlar noktalı virgülle
+  ayrılır ve koordinatlar virgüllü ondalıkla yazılır; dosya Türkçe Excel'de çift
+  tıklamayla düzgün açılır. Son sütun
   **Çözüm doğrulaması** kararını ("Sorun giderildi" / "Sorun devam ediyor" ve
   tarih) taşır.
 
 ### Vatandaş bildirimleri ve iş emirleri (ayrıntılar)
 
-- Oturum açma sayfasındaki **Vatandaş olarak sorun bildir** bağlantısı herkese açık
+- Oturum açma sayfasındaki **Sorun bildir** bağlantısı herkese açık
   formu açar (`/citizen-report.html`). Vatandaş haritada nokta seçebilir veya konum
   izniyle mevcut konumunu alabilir; sorun türü, açıklama ve JPEG/PNG/WebP fotoğraf
   gönderir.
+- **Yakınımdaki sorunlar** (`GET /api/public/problems`) yalnızca belediyenin onayladığı
+  bulguları ve iş emri açılmış sorunları gösterir: tür, durum, konum, ilçe ve hedef
+  tarih. Fotoğraf, açıklama, takip kodu ve kişi adı bu listede yoktur; incelenmemiş
+  bildirimler de görünmez.
 - Fotoğraf 5 MB ile sınırlıdır, sunucuda JPEG'e dönüştürülür ve kamera metadata'sı
   yeniden kaydedilmez. Konum ve fotoğraf belediye kullanıcılarına özeldir; anonim
   form iletişim bilgisi toplamaz.
+- Bildirim kartındaki **Fotoğraf için model önerisi al** düğmesi fotoğraftaki sorun
+  türünü tahmin eder ve vatandaşın seçimiyle karşılaştırır. Emin değilse bunu yazar;
+  bildirimi değiştirmez.
 - Belediye panelinde vatandaş bildirimleri kendi **Bildirimler** sekmesinde
   (Tümü / Yeni / İncelemede / İş emri oluşturuldu / Uygun bulunmadı süzgeçleriyle) ve haritada mavi noktalarla görünür; mavi noktaya tıklanınca ilgili kart
   açılır. Yeni bildirim için **İncelemeye al** veya **Uygun değil** seçilir; uygun
   bulunmayan bildirim **Yeniden incelemeye al** ile geri alınabilir.
-- İş emri oluşturma formu yalnızca **İncelemede** durumundaki bildirim kartında
-  görünür; sorumlu birim bildirim türüne göre önerilir (ör. geçiş engeli → Ulaşım).
+- İş emri **Yeni** veya **İncelemede** durumundaki bildirimden açılır; iş türü ve birim bildirim türüne göre önerilir (ör. geçiş engeli → Engel kaldırma, Ulaşım).
   İş emri açılınca bildirim **İş emri oluşturuldu** olur ve kartta bağlı iş emri
   özeti görünür.
 - Model bulgusundan iş emri yalnızca **onaylanmış** bulgu için açılabilir
   (`POST /api/detections/{detection_id}/work-orders`); onaylanmamış bulgu için API
-  409 döner. Başlık sınıfa göre otomatik belirlenir (ör. `obstacle` için "Kaldırım
-  geçiş engeli saha incelemesi").
+  409 döner. Başlık sınıfa göre önerilir (ör. `obstacle` için "Kaldırımdaki
+  engelin kaldırılması") ve değiştirilebilir. İş emri açılmış bulgunun kararı
+  değiştirilemez (409).
 - İş emri durumu **Atandı → Çalışma sürüyor → Tamamlandı** ilerler; birim, öncelik,
   hedef tarih, durum ve çözüm/saha notu güncellenebilir, değişiklik olayları
   `work_order_events` tablosuna yazılır. Eski veritabanları sunucu açılışında
@@ -363,6 +445,23 @@ durumu **Çalışma sürüyor** ve **Tamamlandı** yap → **İş emirlerini CSV
   döndürür. Form, "Bu noktanın yakınında zaten N bildirim var" listesini ve
   yakındaki kare sayısını gösterip aynı sorunu tekrar bildirmek yerine mevcut
   bildirimin takip edilebileceğini hatırlatır; gönderimi engellemez.
+- **Ekibin "sonra" fotoğrafı:** `POST /api/work-orders/{id}/verification/photo`
+  tamamlanmış iş emrine fotoğraf ekler. Fotoğrafın çekim tarihi varsa ve iş
+  emrinin açılışından eskiyse **Sorun giderildi** seçilemez. Çekim tarihi yoksa
+  yükleme tarihi gösterilir. Dosyalar `data/work_orders/photos/` altındadır ve
+  yalnızca oturum açmış kullanıcılar görebilir.
+- **Adres bulma:** **Konumdan bul** düğmesi (`GET /api/places/reverse`) yalnızca o
+  iş emrinin koordinatını OpenStreetMap Nominatim'e gönderir; açıklama, fotoğraf
+  veya kişi bilgisi gitmez. Düğmeye basılmazsa hiçbir şey gönderilmez.
+- **Düzce sınırı:** Sekiz ilçenin dışındaki bildirim 422 ile reddedilir.
+- **Aydınlatma metni:** Vatandaş formunda kısa bir KVKK aydınlatma metni ve
+  "okudum" kutusu vardır. Metin taslaktır; gerçek kullanımdan önce belediyenin
+  hukuk birimi onaylamalıdır.
+- **Kullanıcılar sekmesi:** Yönetici çalışan ekler, yetkisini değiştirir, girişini
+  kapatıp açar ve yeni parola verir. Parola değişince o kişinin açık oturumları
+  kapanır.
+- **Giriş denemesi sınırı:** Aynı kullanıcı adı ve IP için 5 hatalı denemeden sonra
+  giriş 15 dakika durur.
 - **Çözüm doğrulaması (öncesi/sonrası):** Tamamlanmış bir iş emrinde
   **Yeni fotoğrafla doğrula** düğmesi `POST /api/work-orders/{id}/verification`
   çağrısını yapar (yalnızca admin/reviewer; tamamlanmamış iş emrinde 409). Sunucu
@@ -445,7 +544,9 @@ rota garantisi olarak sunulmamalı.
   - bulgu kuyruğu (`findingState`, `buildFindings`, `renderFindings`)
   - inceleme paneli (`openFrame`, `drawBoxes`, `renderReview`,
     `renderFindingPanel`, `openViewer`, `updateViewer`,
-    `renderFrameMeta`, `analyzeFrame`, `submitReview`, `createFindingOrder`)
+    `renderFrameMeta`, `analyzeFrame`, `submitReview`)
+  - iş emri penceresi (`openOrderDialog`, `reportOrderDraft`, `findingOrderDraft`,
+    `findOrderAddress`, `submitOrderDialog`)
   - iş emirleri (`loadWorkOrders`, `renderWorkOrders`, `focusOrder`,
     `renderOrderVerification`, `renderVerificationCompare`,
     `captureVerificationPhoto`, `submitVerificationVerdict`,
@@ -520,9 +621,8 @@ karakter):
 .\venv\Scripts\python.exe scripts\manage_users.py create yesil --role admin
 ```
 
-Sadeleştirilmiş arayüzde kullanıcı yönetimi ekranı yoktur; hesaplar
-`scripts/manage_users.py` veya yönetici oturumuyla `/api/users` uçları üzerinden
-yönetilir.
+Yönetici hesapları **Kullanıcılar** sekmesinden de ekleyip kapatabilir. İş emri
+yalnızca açık `admin` ve `reviewer` hesaplarına gönderilebilir.
 
 - `admin` / `reviewer`: alan analizi başlatabilir, bulguları onaylayabilir,
   eleyebilir veya bekletebilir, iş emri oluşturup güncelleyebilir ve vatandaş

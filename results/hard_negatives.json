@@ -1,0 +1,169 @@
+{
+ "description": "Modelin sorun sandığı, incelemede kaldırım sorunu görülmeyen kareler (zor negatifler). group: çekim zamanına göre ayrılmış ölçüm grubu.",
+ "frames": [
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-729982852974856.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1092004308925311.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-cilimli-762724673012369.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-cilimli-609467648901262.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-cilimli-652943910391366.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-cilimli-720205420643557.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-772027115157853.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-745424068070552.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-722476757437430.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1645971619447342.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-24080759491605463.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-2116941615481918.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1458079955549998.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1293418872296749.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-4202267249989207.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-4417645768467047.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-595124170319699.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-2575868152767096.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1020737643276161.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1080665404076584.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-24102959935993617.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-772749685415091.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1814850722467324.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1089939743070168.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1431897988054789.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-728481390161318.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-2978578785647753.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-714217971481064.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1393022635141838.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1087999992796593.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-duzce-merkez-1881779639050329.jpg",
+   "group": "A"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-akcakoca-1768289517106755.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-akcakoca-2004378667044009.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-akcakoca-4021226171527441.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-akcakoca-1145283277438014.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-akcakoca-763972849489316.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-akcakoca-1294070555471719.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-akcakoca-682261074854070.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-akcakoca-1467479577582180.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-akcakoca-1774841426447720.jpg",
+   "group": "B"
+  },
+  {
+   "image": "data/expanded_coverage/images/duzce-akcakoca-1301375718275381.jpg",
+   "group": "B"
+  }
+ ]
+}

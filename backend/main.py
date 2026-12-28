@@ -52,13 +52,16 @@ DUZCE_DISTRICT_ORDER = (
 )
 AUTH_DB_PATH = ROOT / "results" / "accessibility_users.sqlite3"
 CITIZEN_PHOTO_DIR = ROOT / "data" / "citizen_reports" / "photos"
+WORK_ORDER_PHOTO_DIR = ROOT / "data" / "work_orders" / "photos"
 PLACE_QUERY_DIR = ROOT / "data" / "place_queries"
 PLACE_QUERY_IMAGE_DIR = PLACE_QUERY_DIR / "images"
 PLACE_QUERY_METADATA_PATH = PLACE_QUERY_DIR / "metadata.json"
 MODEL_PATH = ROOT / "runs" / "train" / "accessibility_finetune" / "weights" / "best.pt"
+SIDEWALK_MODEL_PATH = ROOT / "runs" / "train" / "sidewalk_check" / "model.pt"
 FRONTEND_DIR = ROOT / "frontend"
 THUMBNAIL_DIR = Path(tempfile.gettempdir()) / "duzce-erisebilirlik-thumbnails"
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
+NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 MAPILLARY_IMAGES_URL = "https://graph.mapillary.com/images"
 HTTP_USER_AGENT = "DuzceAccessibilityReview/1.0 (student prototype)"
 PLACE_SOURCE_LABEL = "Mapillary (konum sorgusu)"
@@ -127,6 +130,15 @@ WORK_ORDER_DEFAULT_TITLES = {
     "inaccessible_facility": "Tesis veya durak erişilebilirliği incelemesi",
     "other": "Erişilebilirlik sorunu saha incelemesi",
 }
+WORK_ORDER_JOB_TYPES = {
+    "ramp": "Rampa yapımı",
+    "obstacle": "Engel kaldırma",
+    "relocate": "Direk, levha veya konteyner taşıma",
+    "pruning": "Ağaç ve bitki budama",
+    "repair": "Kaldırım onarımı",
+    "facility": "Durak veya tesis düzenleme",
+    "inspection": "Yerinde inceleme",
+}
 CITIZEN_PHOTO_RETENTION_DAYS = int(os.getenv("CITIZEN_PHOTO_RETENTION_DAYS", "180"))
 CITIZEN_REPORTS_PER_HOUR = int(os.getenv("CITIZEN_REPORTS_PER_HOUR", "3"))
 HTTPS_ONLY = os.getenv("HTTPS_ONLY", "").lower() in {"1", "true", "yes"}
@@ -134,6 +146,10 @@ RATE_LIMIT_WINDOW_SECONDS = 60 * 60
 MAX_RATE_LIMIT_CLIENTS = 10_000
 _citizen_report_attempts = {}
 _citizen_report_attempts_lock = threading.Lock()
+LOGIN_MAX_FAILURES = 5
+LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
+_login_failures = {}
+_login_failures_lock = threading.Lock()
 
 if CITIZEN_PHOTO_RETENTION_DAYS < 1:
     raise RuntimeError("CITIZEN_PHOTO_RETENTION_DAYS must be a positive integer")
@@ -193,6 +209,7 @@ class UserCreateRequest(BaseModel):
 class UserUpdateRequest(BaseModel):
     role: str | None = None
     active: bool | None = None
+    password: str | None = Field(default=None, max_length=256)
 
 
 class CitizenReportRequest(BaseModel):
@@ -213,11 +230,19 @@ class CitizenReportStatusRequest(BaseModel):
     status: Literal["under_review", "rejected"]
 
 
+JobType = Literal["", "ramp", "obstacle", "relocate", "pruning", "repair", "facility", "inspection"]
+
+
 class WorkOrderCreateRequest(BaseModel):
     department: Literal["Fen İşleri", "Ulaşım", "Park ve Bahçeler"]
     title: str | None = Field(default=None, min_length=4, max_length=160)
     priority: Literal["normal", "urgent"] = "normal"
     due_date: str = Field(default="", pattern=r"^$|^\d{4}-\d{2}-\d{2}$")
+    job_type: JobType = ""
+    assigned_user_id: int = Field(default=0, ge=0)
+    assignee: str = Field(default="", max_length=80)
+    address: str = Field(default="", max_length=300)
+    instructions: str = Field(default="", max_length=2000)
 
 
 class WorkOrderUpdateRequest(BaseModel):
@@ -226,11 +251,32 @@ class WorkOrderUpdateRequest(BaseModel):
     resolution_note: str | None = Field(default=None, max_length=2000)
     priority: Literal["normal", "urgent"] | None = None
     due_date: str | None = Field(default=None, pattern=r"^$|^\d{4}-\d{2}-\d{2}$")
+    job_type: JobType | None = None
+    assigned_user_id: int | None = Field(default=None, ge=0)
+    assignee: str | None = Field(default=None, max_length=80)
+    address: str | None = Field(default=None, max_length=300)
+    instructions: str | None = Field(default=None, max_length=2000)
+
+
+class WorkOrderPhotoRequest(BaseModel):
+    photo_data: str = Field(min_length=20, max_length=7_000_000)
 
 
 class WorkOrderVerificationRequest(BaseModel):
     verdict: Literal["resolved", "ongoing"]
     note: str = Field(default="", max_length=1000)
+
+
+def check_due_date(due_date):
+    """Reject dates that do not exist or are already in the past."""
+    if not due_date:
+        return
+    try:
+        parsed = datetime.strptime(due_date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Hedef tarih geçerli bir gün değil") from None
+    if parsed < datetime.now().date():
+        raise HTTPException(status_code=422, detail="Hedef tarih bugünden önce olamaz")
 
 
 def generate_tracking_code():
@@ -363,6 +409,16 @@ def init_auth_db():
                 decided_by INTEGER REFERENCES users(id),
                 decided_at INTEGER
             );
+            CREATE TABLE IF NOT EXISTS review_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                detection_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                reason_code TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '',
+                user_id INTEGER NOT NULL,
+                username TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS idx_work_order_verifications_order
                 ON work_order_verifications(work_order_id, created_at);
             """
@@ -454,6 +510,66 @@ def init_auth_db():
                 WHERE status = 'completed' AND completed_at IS NULL
                 """
             )
+        for column in ("assignee", "address", "instructions", "job_type"):
+            if column not in order_columns:
+                connection.execute(
+                    f"ALTER TABLE work_orders ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                )
+        if "assigned_user_id" not in order_columns:
+            connection.execute("ALTER TABLE work_orders ADD COLUMN assigned_user_id INTEGER")
+        event_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(work_order_events)")
+        }
+        if "detail" not in event_columns:
+            connection.execute(
+                "ALTER TABLE work_order_events ADD COLUMN detail TEXT NOT NULL DEFAULT ''"
+            )
+        verification_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(work_order_verifications)")
+        }
+        if "source" not in verification_columns:
+            connection.execute(
+                "ALTER TABLE work_order_verifications ADD COLUMN source TEXT NOT NULL DEFAULT 'mapillary'"
+            )
+
+
+def login_failure_key(request, username):
+    return (request.client.host if request.client else "unknown", username)
+
+
+def check_login_allowed(key, now=None):
+    now = time.time() if now is None else now
+    with _login_failures_lock:
+        failures = [at for at in _login_failures.get(key, []) if at > now - LOGIN_FAILURE_WINDOW_SECONDS]
+        if not failures:
+            _login_failures.pop(key, None)
+            return
+        _login_failures[key] = failures
+        if len(failures) >= LOGIN_MAX_FAILURES:
+            retry_after = max(1, int(failures[0] + LOGIN_FAILURE_WINDOW_SECONDS - now))
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    "Çok fazla hatalı giriş denendi. "
+                    f"Yaklaşık {math.ceil(retry_after / 60)} dakika sonra tekrar deneyin."
+                ),
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
+def record_login_failure(key, now=None):
+    now = time.time() if now is None else now
+    with _login_failures_lock:
+        if len(_login_failures) >= MAX_RATE_LIMIT_CLIENTS:
+            cutoff = now - LOGIN_FAILURE_WINDOW_SECONDS
+            for old_key in [k for k, items in _login_failures.items() if items[-1] <= cutoff]:
+                del _login_failures[old_key]
+        _login_failures.setdefault(key, []).append(now)
+
+
+def clear_login_failures(key):
+    with _login_failures_lock:
+        _login_failures.pop(key, None)
 
 
 def reserve_citizen_report_slot(client_host, now=None):
@@ -557,12 +673,25 @@ def decode_citizen_photo(photo_data):
         with Image.open(io.BytesIO(image_bytes)) as image:
             image.load()
             normalized = io.BytesIO()
+            image = ImageOps.exif_transpose(image)
             image.convert("RGB").save(normalized, format="JPEG", quality=88, optimize=True)
             return normalized.getvalue()
     except HTTPException:
         raise
     except (Image.DecompressionBombError, OSError, ValueError):
         raise HTTPException(status_code=422, detail="Geçerli bir fotoğraf yükleyin") from None
+
+
+def photo_capture_time(photo_data):
+    """Capture time (ms) from the photo's EXIF block, or None when the camera did not store it."""
+    try:
+        image_bytes = base64.b64decode(photo_data.split(",", 1)[1])
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            exif = image.getexif()
+            raw = exif.get_ifd(0x8769).get(0x9003) or exif.get(0x0132)
+        return int(datetime.strptime(str(raw).strip("\x00 "), "%Y:%m:%d %H:%M:%S").timestamp() * 1000)
+    except (ValueError, IndexError, OSError, OverflowError):
+        return None
 
 
 def citizen_report_rows():
@@ -632,6 +761,12 @@ def verification_payload(order, verification, frame_capture_times):
         }
     return {
         "id": verification["id"],
+        "source": verification["source"],
+        "photo_url": (
+            f"/api/work-order-photos/{verification['id']}"
+            if verification["source"] == "upload"
+            else ""
+        ),
         "image": verification["image"],
         "mapillary_id": verification["mapillary_id"],
         "captured_at": verification["captured_at"],
@@ -667,6 +802,14 @@ def work_order_rows():
                 orders.priority,
                 orders.due_date,
                 orders.completed_at,
+                orders.assignee,
+                orders.address,
+                orders.instructions,
+                orders.job_type,
+                orders.assigned_user_id,
+                assigned.username AS assigned_user_name,
+                creators.username AS created_by_name,
+                editors.username AS updated_by_name,
                 COALESCE(orders.latitude, reports.latitude) AS latitude,
                 COALESCE(orders.longitude, reports.longitude) AS longitude,
                 orders.created_at,
@@ -677,6 +820,9 @@ def work_order_rows():
                 reports.created_at AS report_created_at
             FROM work_orders AS orders
             LEFT JOIN citizen_reports AS reports ON reports.id = orders.report_id
+            LEFT JOIN users AS creators ON creators.id = orders.created_by
+            LEFT JOIN users AS assigned ON assigned.id = orders.assigned_user_id
+            LEFT JOIN users AS editors ON editors.id = orders.updated_by
             ORDER BY
                 CASE orders.status
                     WHEN 'assigned' THEN 0
@@ -696,6 +842,20 @@ def work_order_rows():
             ORDER BY created_at ASC, rowid ASC
             """
         ).fetchall()
+        event_rows = connection.execute(
+            """
+            SELECT events.work_order_id, events.old_status, events.new_status,
+                events.old_department, events.new_department, events.note, events.detail,
+                events.created_at, users.username AS changed_by_name
+            FROM work_order_events AS events
+            LEFT JOIN users ON users.id = events.changed_by
+            ORDER BY events.created_at ASC, events.id ASC
+            """
+        ).fetchall()
+    order_events = {}
+    for event in event_rows:
+        item = dict(event)
+        order_events.setdefault(item.pop("work_order_id"), []).append(item)
     latest_verifications = {}
     for verification in verification_rows:
         latest_verifications[verification["work_order_id"]] = dict(verification)
@@ -703,6 +863,14 @@ def work_order_rows():
     output = []
     for row in rows:
         order = dict(row)
+        order["district"] = (
+            district_for_coordinates(order["longitude"], order["latitude"])
+            if order["latitude"] is not None and order["longitude"] is not None
+            else ""
+        )
+        order["captured_at"] = frame_capture_times.get(order["image"]) if order["image"] else None
+        order["job_type_label"] = WORK_ORDER_JOB_TYPES.get(order["job_type"], "")
+        order["events"] = order_events.get(order["id"], [])
         verification = latest_verifications.get(order["id"])
         order["verification"] = (
             verification_payload(order, verification, frame_capture_times)
@@ -736,6 +904,27 @@ def verify_password(password, encoded_hash):
         return hmac.compare_digest(actual, expected)
     except (ValueError, TypeError):
         return False
+
+
+def assigned_user(connection, user_id):
+    """Return (id, name) of the staff account a work order is sent to, or (None, "")."""
+    if not user_id:
+        return None, ""
+    row = connection.execute(
+        "SELECT username FROM users WHERE id = ? AND active = 1 AND role IN ('admin', 'reviewer')",
+        (user_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=422, detail="Seçilen çalışan bulunamadı veya hesabı kapalı")
+    return user_id, row[0]
+
+
+def created_order_detail(payload, assigned_name):
+    """First line of the order history: who the order was sent to."""
+    receiver = " · ".join(
+        part for part in (payload.department, assigned_name, payload.assignee.strip()) if part
+    )
+    return f"İş emri açıldı ve gönderildi: {receiver}"
 
 
 def create_local_user(username, password, role):
@@ -813,8 +1002,16 @@ def review_data(statuses, detection_id):
             "review_status": value.get("status", "pending"),
             "field_note": value.get("field_note", ""),
             "reason_code": value.get("reason_code", ""),
+            "reviewed_by": value.get("reviewed_by", ""),
+            "reviewed_at": value.get("reviewed_at"),
         }
-    return {"review_status": value or "pending", "field_note": "", "reason_code": ""}
+    return {
+        "review_status": value or "pending",
+        "field_note": "",
+        "reason_code": "",
+        "reviewed_by": "",
+        "reviewed_at": None,
+    }
 
 
 def build_review_summary(records, statuses, confidence=0.25):
@@ -1470,6 +1667,8 @@ def auth_me(request: Request):
 def auth_login(request: Request, payload: LoginRequest):
     init_auth_db()
     username = payload.username.strip().lower()
+    failure_key = login_failure_key(request, username)
+    check_login_allowed(failure_key)
     with sqlite3.connect(AUTH_DB_PATH) as connection:
         connection.row_factory = sqlite3.Row
         row = connection.execute(
@@ -1477,7 +1676,9 @@ def auth_login(request: Request, payload: LoginRequest):
             (username,),
         ).fetchone()
     if row is None or not verify_password(payload.password, row["password_hash"]):
+        record_login_failure(failure_key)
         raise HTTPException(status_code=401, detail="Kullanıcı adı veya parola hatalı")
+    clear_login_failures(failure_key)
 
     token = secrets.token_urlsafe(32)
     token_digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -1529,6 +1730,21 @@ def list_users(user: dict = Depends(require_roles("admin"))):
     return [dict(row) for row in rows]
 
 
+@app.get("/api/assignees")
+def list_assignees(user: dict = Depends(require_user)):
+    """Staff accounts a work order can be sent to."""
+    init_auth_db()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            """
+            SELECT id, username FROM users
+            WHERE active = 1 AND role IN ('admin', 'reviewer') ORDER BY username
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 @app.post("/api/users", status_code=201)
 def add_user(payload: UserCreateRequest, user: dict = Depends(require_roles("admin"))):
     try:
@@ -1557,6 +1773,11 @@ def update_user(
         updates.get("role", "admin") != "admin" or updates.get("active", True) is False
     ):
         raise HTTPException(status_code=400, detail="Kendi yönetici hesabınızı değiştiremezsiniz")
+    new_password = updates.pop("password", None)
+    if new_password is not None:
+        if len(new_password) < 12:
+            raise HTTPException(status_code=400, detail="Parola en az 12 karakter olmalıdır.")
+        updates["password_hash"] = password_hash(new_password)
 
     init_auth_db()
     with sqlite3.connect(AUTH_DB_PATH) as connection:
@@ -1577,6 +1798,9 @@ def update_user(
         assignments = ", ".join(f"{key} = ?" for key in updates)
         values = [int(value) if key == "active" else value for key, value in updates.items()]
         connection.execute(f"UPDATE users SET {assignments} WHERE id = ?", [*values, user_id])
+        if new_password is not None and user_id != user["id"]:
+            connection.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+    updates.pop("password_hash", None)
     return {"id": user_id, **updates}
 
 
@@ -1587,6 +1811,11 @@ def expire_photos_on_startup():
 
 @app.post("/api/citizen-reports", status_code=201)
 def create_citizen_report(payload: CitizenReportRequest, request: Request):
+    if not coordinates_in_duzce(payload.longitude, payload.latitude):
+        raise HTTPException(
+            status_code=422,
+            detail="Seçilen konum Düzce il sınırları dışında. Lütfen Düzce içinde bir nokta seçin.",
+        )
     reserve_citizen_report_slot(
         request.client.host if request.client else "unknown"
     )
@@ -1689,6 +1918,48 @@ def nearby_citizen_reports(
     }
 
 
+@app.get("/api/public/problems")
+def public_problems():
+    """Problems confirmed by the municipality, without photos, texts or names."""
+    problems = []
+    ordered_findings = set()
+    for order in work_order_rows():
+        if order["detection_id"]:
+            ordered_findings.add(order["detection_id"])
+        if order["latitude"] is None or order["longitude"] is None:
+            continue
+        problems.append({
+            "category": order["class_name"] or order["report_category"] or "other",
+            "status": order["status"],
+            "latitude": round(order["latitude"], 5),
+            "longitude": round(order["longitude"], 5),
+            "district": order["district"],
+            "due_date": order["due_date"] if order["status"] != "completed" else "",
+            "updated_at": order["updated_at"],
+        })
+    statuses = load_statuses()
+    points = {point["image"]: point for point in load_geo_points()}
+    for record in load_records():
+        point = points.get(record["image"])
+        if point is None:
+            continue
+        for detection in record["detections"]:
+            if detection["class_id"] == 0 or detection["id"] in ordered_findings:
+                continue
+            if review_data(statuses, detection["id"])["review_status"] != "approved":
+                continue
+            problems.append({
+                "category": detection["class_name"],
+                "status": "confirmed",
+                "latitude": round(point["latitude"], 5),
+                "longitude": round(point["longitude"], 5),
+                "district": point.get("district", ""),
+                "due_date": "",
+                "updated_at": None,
+            })
+    return problems
+
+
 @app.get("/api/citizen-reports/track/{code}")
 def track_citizen_report(code: str):
     normalized = normalize_tracking_code(code)
@@ -1780,12 +2051,37 @@ def update_citizen_report(
     return {"id": report_id, "status": payload.status, "updated_at": now}
 
 
+@app.post("/api/citizen-reports/{report_id}/suggestion")
+def suggest_citizen_report_category(
+    report_id: str,
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    """Model's guess for the problem type in the citizen's photo; staff make the decision."""
+    init_auth_db()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        row = connection.execute(
+            "SELECT photo_name FROM citizen_reports WHERE id = ?", (report_id,)
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Vatandaş bildirimi bulunamadı")
+    photo = CITIZEN_PHOTO_DIR / row[0] if row[0] else None
+    if photo is None or not photo.is_file():
+        raise HTTPException(status_code=404, detail="Bildirim fotoğrafı bulunamadı")
+    checker = load_sidewalk_check()
+    if checker is None:
+        raise HTTPException(status_code=503, detail="Fotoğraf modeli kurulu değil")
+    with Image.open(photo) as image:
+        category, confidence = checker.suggest(image)
+    return {"category": category, "confidence": round(confidence, 2), "certain": confidence > 0.6}
+
+
 @app.post("/api/citizen-reports/{report_id}/work-orders", status_code=201)
 def create_work_order(
     report_id: str,
     payload: WorkOrderCreateRequest,
     user: dict = Depends(require_roles("admin", "reviewer")),
 ):
+    check_due_date(payload.due_date)
     work_order_id = uuid.uuid4().hex
     now = int(time.time())
     init_auth_db()
@@ -1805,12 +2101,14 @@ def create_work_order(
                 if payload.title and payload.title.strip()
                 else WORK_ORDER_DEFAULT_TITLES[report["category"]]
             )
+            assigned_id, assigned_name = assigned_user(connection, payload.assigned_user_id)
             connection.execute(
                 """
                 INSERT INTO work_orders (
                     id, report_id, title, department, status, priority, due_date,
+                    assignee, address, instructions, job_type, assigned_user_id,
                     created_by, updated_by, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, 'assigned', ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, 'assigned', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     work_order_id,
@@ -1819,6 +2117,11 @@ def create_work_order(
                     payload.department,
                     payload.priority,
                     payload.due_date,
+                    payload.assignee.strip(),
+                    payload.address.strip(),
+                    payload.instructions.strip(),
+                    payload.job_type,
+                    assigned_id,
                     user["id"],
                     user["id"],
                     now,
@@ -1833,10 +2136,13 @@ def create_work_order(
                 """
                 INSERT INTO work_order_events (
                     work_order_id, changed_by, old_status, new_status,
-                    old_department, new_department, note, created_at
-                ) VALUES (?, ?, NULL, 'assigned', NULL, ?, '', ?)
+                    old_department, new_department, note, created_at, detail
+                ) VALUES (?, ?, NULL, 'assigned', NULL, ?, '', ?, ?)
                 """,
-                (work_order_id, user["id"], payload.department, now),
+                (
+                    work_order_id, user["id"], payload.department, now,
+                    created_order_detail(payload, assigned_name),
+                ),
             )
     except sqlite3.IntegrityError as error:
         raise HTTPException(status_code=409, detail="Bu bildirim için iş emri zaten oluşturulmuş") from error
@@ -1855,6 +2161,7 @@ def create_finding_work_order(
     payload: WorkOrderCreateRequest,
     user: dict = Depends(require_roles("admin", "reviewer")),
 ):
+    check_due_date(payload.due_date)
     record = None
     detection = None
     for item in load_records():
@@ -1890,13 +2197,15 @@ def create_finding_work_order(
     init_auth_db()
     try:
         with sqlite3.connect(AUTH_DB_PATH) as connection:
+            assigned_id, assigned_name = assigned_user(connection, payload.assigned_user_id)
             connection.execute(
                 """
                 INSERT INTO work_orders (
                     id, source_type, report_id, detection_id, image, class_name,
                     latitude, longitude, title, department, status, priority, due_date,
+                    assignee, address, instructions, job_type, assigned_user_id,
                     created_by, updated_by, created_at, updated_at
-                ) VALUES (?, 'finding', NULL, ?, ?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, 'finding', NULL, ?, ?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     work_order_id,
@@ -1909,6 +2218,11 @@ def create_finding_work_order(
                     payload.department,
                     payload.priority,
                     payload.due_date,
+                    payload.assignee.strip(),
+                    payload.address.strip(),
+                    payload.instructions.strip(),
+                    payload.job_type,
+                    assigned_id,
                     user["id"],
                     user["id"],
                     now,
@@ -1919,10 +2233,13 @@ def create_finding_work_order(
                 """
                 INSERT INTO work_order_events (
                     work_order_id, changed_by, old_status, new_status,
-                    old_department, new_department, note, created_at
-                ) VALUES (?, ?, NULL, 'assigned', NULL, ?, '', ?)
+                    old_department, new_department, note, created_at, detail
+                ) VALUES (?, ?, NULL, 'assigned', NULL, ?, '', ?, ?)
                 """,
-                (work_order_id, user["id"], payload.department, now),
+                (
+                    work_order_id, user["id"], payload.department, now,
+                    created_order_detail(payload, assigned_name),
+                ),
             )
     except sqlite3.IntegrityError as error:
         raise HTTPException(status_code=409, detail="Bu bulgu için iş emri zaten oluşturulmuş") from error
@@ -1943,16 +2260,38 @@ def list_work_orders(user: dict = Depends(require_user)):
     return work_order_rows()
 
 
+def spreadsheet_cell(value):
+    """Keep user text from being run as a formula when the list is opened in Excel."""
+    text = "" if value is None else str(value)
+    return f"'{text}" if text[:1] in {"=", "+", "-", "@", "\t", "\r"} else text
+
+
+def decimal_comma(value):
+    return "" if value is None else str(value).replace(".", ",")
+
+
 @app.get("/api/work-orders/export.csv")
 def export_work_orders_csv(
     status: str = "all",
     source_type: str = "all",
     bbox: str | None = None,
     district: str | None = None,
+    receiver: str | None = None,
     user: dict = Depends(require_user),
 ):
     rows = work_order_rows()
-    if status != "all":
+    if receiver == "me":
+        rows = [row for row in rows if row["assigned_user_id"] == user["id"]]
+    elif receiver:
+        rows = [row for row in rows if row["department"] == receiver]
+    today = time.strftime("%Y-%m-%d")
+    if status in {"open", "late", "today"}:
+        rows = [row for row in rows if row["status"] != "completed"]
+        if status == "late":
+            rows = [row for row in rows if row["due_date"] and row["due_date"] < today]
+        elif status == "today":
+            rows = [row for row in rows if row["due_date"] == today]
+    elif status != "all":
         rows = [row for row in rows if row["status"] == status]
     if source_type != "all":
         rows = [row for row in rows if row["source_type"] == source_type]
@@ -1989,12 +2328,13 @@ def export_work_orders_csv(
         "resolved": "Sorun giderildi",
         "ongoing": "Sorun devam ediyor",
     }
+    # Türkçe Excel sütunları noktalı virgülle ayırır, ondalıkta virgül bekler.
     buffer = io.StringIO()
-    writer = csv.writer(buffer)
+    writer = csv.writer(buffer, delimiter=";")
     writer.writerow([
-        "İş emri no", "Kaynak", "Başlık", "Sorumlu birim", "Öncelik",
-        "Durum", "Hedef tarih", "Enlem", "Boylam", "Kayıt",
-        "Açıklama", "Saha notu", "Oluşturma", "Güncelleme",
+        "İş emri no", "Kaynak", "Başlık", "İş türü", "Sorumlu birim", "Çalışan", "Sorumlu kişi", "Öncelik",
+        "Durum", "Hedef tarih", "İlçe", "Adres", "Enlem", "Boylam", "Kayıt",
+        "Açıklama", "Yapılacak iş", "Saha notu", "Oluşturan", "Oluşturma", "Güncelleme",
         "Çözüm doğrulaması",
     ])
     for row in rows:
@@ -2019,23 +2359,30 @@ def export_work_orders_csv(
                     f"({decided_date})" if decided_date else "",
                 ) if part
             )
-        writer.writerow([
+        writer.writerow([spreadsheet_cell(value) for value in (
             row["id"][:8].upper(),
             source_labels.get(row["source_type"], row["source_type"]),
             row["title"],
+            row.get("job_type_label"),
             row["department"],
+            row.get("assigned_user_name"),
+            row.get("assignee"),
             priority_labels.get(row.get("priority", "normal"), "Normal"),
             status_labels.get(row["status"], row["status"]),
-            row.get("due_date") or "",
-            row["latitude"] if row["latitude"] is not None else "",
-            row["longitude"] if row["longitude"] is not None else "",
+            row.get("due_date"),
+            row.get("district"),
+            row.get("address"),
+            decimal_comma(row["latitude"]),
+            decimal_comma(row["longitude"]),
             record_ref,
             description,
+            row.get("instructions"),
             row["resolution_note"],
+            row.get("created_by_name"),
             time.strftime("%Y-%m-%d %H:%M", time.localtime(row["created_at"])),
             time.strftime("%Y-%m-%d %H:%M", time.localtime(row["updated_at"])),
             verification_text,
-        ])
+        )])
     return Response(
         content="\ufeff" + buffer.getvalue(),
         media_type="text/csv; charset=utf-8",
@@ -2060,7 +2407,8 @@ def update_work_order(
         connection.row_factory = sqlite3.Row
         order = connection.execute(
             """
-            SELECT department, status, resolution_note, priority, due_date, completed_at
+            SELECT department, status, resolution_note, priority, due_date, completed_at,
+                assignee, address, instructions, job_type, assigned_user_id
             FROM work_orders WHERE id = ?
             """,
             (work_order_id,),
@@ -2072,6 +2420,43 @@ def update_work_order(
         resolution_note = updates.get("resolution_note", order["resolution_note"])
         priority = updates.get("priority", order["priority"])
         due_date = updates.get("due_date", order["due_date"])
+        if due_date != order["due_date"]:
+            check_due_date(due_date)
+        assignee = updates.get("assignee", order["assignee"]).strip()
+        address = updates.get("address", order["address"]).strip()
+        instructions = updates.get("instructions", order["instructions"]).strip()
+        job_type = updates.get("job_type", order["job_type"])
+        old_assigned = order["assigned_user_id"] or 0
+        assigned_id = updates.get("assigned_user_id", old_assigned) or None
+        assigned_name = old_assigned_name = ""
+        if old_assigned:
+            row = connection.execute(
+                "SELECT username FROM users WHERE id = ?", (old_assigned,)
+            ).fetchone()
+            old_assigned_name = row["username"] if row else ""
+        if (assigned_id or 0) != old_assigned:
+            assigned_id, assigned_name = assigned_user(connection, assigned_id)
+        else:
+            assigned_name = old_assigned_name
+        priority_labels = {"normal": "Normal", "urgent": "Acil"}
+        detail = "; ".join(
+            f"{label}: {old or 'boş'} → {new or 'boş'}"
+            for label, old, new in (
+                ("Birim", order["department"], department),
+                ("Çalışan", old_assigned_name, assigned_name),
+                ("Ekip", order["assignee"], assignee),
+                (
+                    "İş türü",
+                    WORK_ORDER_JOB_TYPES.get(order["job_type"], ""),
+                    WORK_ORDER_JOB_TYPES.get(job_type, ""),
+                ),
+                ("Öncelik", priority_labels[order["priority"]], priority_labels[priority]),
+                ("Hedef tarih", order["due_date"], due_date),
+                ("Adres", order["address"], address),
+                ("Ekibe not", order["instructions"], instructions),
+            )
+            if (old or "") != (new or "")
+        )
         completed_at = order["completed_at"]
         if status == "completed" and completed_at is None:
             completed_at = now
@@ -2086,7 +2471,9 @@ def update_work_order(
             """
             UPDATE work_orders
             SET department = ?, status = ?, resolution_note = ?, priority = ?,
-                due_date = ?, completed_at = ?, updated_by = ?, updated_at = ?
+                due_date = ?, completed_at = ?, assignee = ?, address = ?,
+                instructions = ?, job_type = ?, assigned_user_id = ?,
+                updated_by = ?, updated_at = ?
             WHERE id = ?
             """,
             (
@@ -2096,24 +2483,27 @@ def update_work_order(
                 priority,
                 due_date,
                 completed_at,
+                assignee,
+                address,
+                instructions,
+                job_type,
+                assigned_id,
                 user["id"],
                 now,
                 work_order_id,
             ),
         )
         if (
-            department != order["department"]
+            detail
             or status != order["status"]
-            or priority != order["priority"]
-            or due_date != order["due_date"]
-            or "resolution_note" in updates
+            or resolution_note.strip() != order["resolution_note"]
         ):
             connection.execute(
                 """
                 INSERT INTO work_order_events (
                     work_order_id, changed_by, old_status, new_status,
-                    old_department, new_department, note, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    old_department, new_department, note, created_at, detail
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     work_order_id,
@@ -2122,8 +2512,9 @@ def update_work_order(
                     status,
                     order["department"],
                     department,
-                    resolution_note.strip(),
+                    resolution_note.strip() if resolution_note.strip() != order["resolution_note"] else "",
                     now,
+                    detail,
                 ),
             )
     return {
@@ -2133,6 +2524,11 @@ def update_work_order(
         "resolution_note": resolution_note.strip(),
         "priority": priority,
         "due_date": due_date,
+        "assignee": assignee,
+        "address": address,
+        "instructions": instructions,
+        "job_type": job_type,
+        "assigned_user_id": assigned_id,
         "completed_at": completed_at,
         "updated_at": now,
     }
@@ -2198,6 +2594,63 @@ def start_work_order_verification(
     return updated["verification"]
 
 
+@app.post("/api/work-orders/{work_order_id}/verification/photo", status_code=201)
+def upload_work_order_photo(
+    work_order_id: str,
+    payload: WorkOrderPhotoRequest,
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    """Store the field team's own "after" photo as the verification photo."""
+    order = work_order_by_id(work_order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="İş emri bulunamadı")
+    if order["status"] != "completed":
+        raise HTTPException(
+            status_code=409,
+            detail="“Sonra” fotoğrafı yalnızca tamamlanmış iş emrine eklenebilir",
+        )
+    photo_bytes = decode_citizen_photo(payload.photo_data)
+    captured_at = photo_capture_time(payload.photo_data)
+    # Ekip fotoğrafı işi kapatmadan hemen önce çeker; bu yüzden sınır iş emrinin açılış anıdır.
+    captured_after_work = captured_at is None or captured_at >= order["created_at"] * 1000
+    verification_id = uuid.uuid4().hex
+    WORK_ORDER_PHOTO_DIR.mkdir(parents=True, exist_ok=True)
+    photo_path = WORK_ORDER_PHOTO_DIR / f"{verification_id}.jpg"
+    photo_path.write_bytes(photo_bytes)
+    try:
+        with sqlite3.connect(AUTH_DB_PATH) as connection:
+            connection.execute(
+                """
+                INSERT INTO work_order_verifications (
+                    id, work_order_id, source, captured_at, captured_after_work,
+                    verdict, note, created_by, created_at
+                ) VALUES (?, ?, 'upload', ?, ?, '', '', ?, ?)
+                """,
+                (
+                    verification_id,
+                    work_order_id,
+                    captured_at,
+                    int(captured_after_work),
+                    user["id"],
+                    int(time.time()),
+                ),
+            )
+    except sqlite3.Error:
+        photo_path.unlink(missing_ok=True)
+        raise
+    return work_order_by_id(work_order_id)["verification"]
+
+
+@app.get("/api/work-order-photos/{verification_id}")
+def get_work_order_photo(verification_id: str, user: dict = Depends(require_user)):
+    if not re.fullmatch(r"[0-9a-f]{32}", verification_id):
+        raise HTTPException(status_code=404, detail="Fotoğraf bulunamadı")
+    photo_path = WORK_ORDER_PHOTO_DIR / f"{verification_id}.jpg"
+    if not photo_path.is_file():
+        raise HTTPException(status_code=404, detail="Fotoğraf bulunamadı")
+    return FileResponse(photo_path, media_type="image/jpeg")
+
+
 @app.patch("/api/work-orders/{work_order_id}/verification")
 def decide_work_order_verification(
     work_order_id: str,
@@ -2231,7 +2684,7 @@ def decide_work_order_verification(
         if verification is None:
             raise HTTPException(
                 status_code=409,
-                detail="Önce “Yeni fotoğrafla doğrula” ile doğrulama fotoğrafı çekin",
+                detail="Önce işin bittiğini gösteren bir fotoğraf ekleyin",
             )
         if verification["verdict"]:
             raise HTTPException(
@@ -2242,7 +2695,7 @@ def decide_work_order_verification(
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    "Bu doğrulama karesi iş emrinin tamamlanmasından önce çekildi; "
+                    "Bu doğrulama fotoğrafı yapılan işten önce çekildi; "
                     "çalışma sonrasını göstermediği için “Sorun giderildi” kaydedilemez. "
                     "Yalnızca “Sorun devam ediyor” seçilebilir."
                 ),
@@ -2352,6 +2805,7 @@ def overview(user: dict = Depends(require_user)):
         for key in ("pending", "approved", "false_positive")
     }
     return {
+        "mapillary_available": bool(mapillary_access_token()),
         "frames": {
             "total": len(records),
             "analyzed": analyzed,
@@ -2637,6 +3091,49 @@ def search_places(
             _place_search_cache.clear()
         _place_search_cache[cache_key] = {"at": time.monotonic(), "payload": payload}
     return payload
+
+
+@app.get("/api/places/reverse")
+def reverse_place(
+    latitude: float = Query(..., ge=-90, le=90),
+    longitude: float = Query(..., ge=-180, le=180),
+    user: dict = Depends(require_roles("admin", "reviewer")),
+):
+    """Suggest a street address for a point; runs only when staff ask for it."""
+    if not coordinates_in_duzce(longitude, latitude):
+        raise HTTPException(status_code=422, detail="Konum Düzce il sınırları dışında")
+    unavailable = HTTPException(
+        status_code=502,
+        detail="Adres servisine ulaşılamadı. Adresi elle yazabilirsiniz.",
+    )
+    wait_for_nominatim_slot()
+    try:
+        response = requests.get(
+            NOMINATIM_REVERSE_URL,
+            params={
+                "lat": latitude,
+                "lon": longitude,
+                "format": "jsonv2",
+                "zoom": 18,
+                "addressdetails": 1,
+                "accept-language": "tr",
+            },
+            headers={"User-Agent": HTTP_USER_AGENT},
+            timeout=15,
+        )
+        response.raise_for_status()
+        address = response.json().get("address") or {}
+    except (requests.RequestException, ValueError, AttributeError):
+        raise unavailable from None
+    neighbourhood = address.get("neighbourhood") or address.get("suburb") or address.get("quarter") or address.get("village")
+    road = address.get("road") or address.get("pedestrian") or address.get("footway")
+    number = f"No: {address['house_number']}" if address.get("house_number") else ""
+    district = district_for_coordinates(longitude, latitude)
+    parts = [neighbourhood, " ".join(part for part in (road, number) if part), district]
+    text = ", ".join(part for part in parts if part)
+    if not (neighbourhood or road):
+        raise HTTPException(status_code=404, detail="Bu nokta için adres bulunamadı. Adresi elle yazabilirsiniz.")
+    return {"address": text, "district": district}
 
 
 @app.post("/api/places/photo")
@@ -3097,10 +3594,38 @@ def review(
     }
     if detection_id not in valid_ids:
         raise HTTPException(status_code=404, detail="Tespit bulunamadı")
+    now = int(time.time())
+    init_auth_db()
+    with sqlite3.connect(AUTH_DB_PATH) as connection:
+        if connection.execute(
+            "SELECT 1 FROM work_orders WHERE detection_id = ?", (detection_id,)
+        ).fetchone():
+            raise HTTPException(
+                status_code=409,
+                detail="Bu bulgu için iş emri açılmış; kararı değiştirilemez",
+            )
+        connection.execute(
+            """
+            INSERT INTO review_events (
+                detection_id, status, reason_code, note, user_id, username, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                detection_id,
+                request.status,
+                request.reason_code,
+                request.field_note.strip(),
+                user["id"],
+                user["username"],
+                now,
+            ),
+        )
     statuses[detection_id] = {
         "status": request.status,
         "field_note": request.field_note.strip(),
         "reason_code": request.reason_code if request.status == "false_positive" else "",
+        "reviewed_by": user["username"],
+        "reviewed_at": now,
     }
     save_statuses(statuses)
     return {"id": detection_id, **statuses[detection_id]}
@@ -3127,18 +3652,35 @@ def thumbnail(
     image: str,
     w: int = Query(480, ge=160, le=1280),
     user: dict = Depends(require_user),
+    box: str = "",
 ):
+    """Scaled preview; with box=x1,y1,x2,y2 only the surroundings of that finding."""
     image_path = resolve_dataset_image(image)
+    corners = None
+    if box:
+        try:
+            corners = tuple(round(float(value)) for value in box.split(","))
+        except (ValueError, OverflowError):
+            corners = ()
+        if len(corners) != 4 or corners[0] >= corners[2] or corners[1] >= corners[3]:
+            raise HTTPException(status_code=422, detail="Geçersiz kutu")
     width = max(160, min(1280, round(w / 80) * 80))
     stat = image_path.stat()
     cache_key = hashlib.sha1(
-        f"{image_path}|{stat.st_mtime_ns}|{width}".encode("utf-8")
+        f"{image_path}|{stat.st_mtime_ns}|{width}|{corners or ''}".encode("utf-8")
     ).hexdigest()
     cache_path = THUMBNAIL_DIR / f"{cache_key}.jpg"
     if not cache_path.is_file():
         THUMBNAIL_DIR.mkdir(parents=True, exist_ok=True)
         with Image.open(image_path) as source:
             preview = ImageOps.exif_transpose(source).convert("RGB")
+            if corners:
+                x1, y1, x2, y2 = corners
+                crop_width = min(preview.width, max(320, (x2 - x1) * 2, (y2 - y1) * 3))
+                crop_height = min(preview.height, crop_width * 3 // 4)
+                left = min(max(0, (x1 + x2 - crop_width) // 2), preview.width - crop_width)
+                top = min(max(0, (y1 + y2 - crop_height) // 2), preview.height - crop_height)
+                preview = preview.crop((left, top, left + crop_width, top + crop_height))
             preview.thumbnail((width, width), Image.Resampling.LANCZOS)
             temp_path = cache_path.with_suffix(f".{uuid.uuid4().hex}.tmp")
             try:
@@ -3194,10 +3736,48 @@ def detections_from_result(image_path, result, run_id):
     return detections
 
 
+_sidewalk_cache = {"key": None, "model": None}
+
+
+def load_sidewalk_check():
+    """Second detection step; returns None when its weights are not installed."""
+    if not SIDEWALK_MODEL_PATH.is_file():
+        return None
+    key = (str(SIDEWALK_MODEL_PATH.resolve()), SIDEWALK_MODEL_PATH.stat().st_mtime_ns)
+    if _sidewalk_cache["key"] != key:
+        from backend.sidewalk_check import SidewalkCheck
+
+        _sidewalk_cache["model"] = SidewalkCheck(SIDEWALK_MODEL_PATH)
+        _sidewalk_cache["key"] = key
+    return _sidewalk_cache["model"]
+
+
+def apply_sidewalk_check(image_path, detections, run_id):
+    """Drop YOLO obstacle/surface boxes that are not on a sidewalk and add sidewalk problems YOLO missed."""
+    checker = load_sidewalk_check()
+    if checker is None:
+        return detections
+    checked = [item for item in detections if item["class_name"] in {"obstacle", "surface_problem"}]
+    with Image.open(image_path) as image:
+        added, confirmed = checker.check(image, [item["bbox"] for item in checked])
+    confirmed_ids = {checked[index]["id"] for index in confirmed}
+    kept = [item for item in detections if item not in checked or item["id"] in confirmed_ids]
+    return kept + [
+        {
+            "id": f"{image_path.stem}-sidewalk-{run_id}-{index}",
+            "accessibility_impact": ACCESSIBILITY_IMPACTS[item["class_id"]],
+            "model_version": "sidewalk_check",
+            "source": "model_inference",
+            **item,
+        }
+        for index, item in enumerate(added)
+    ]
+
+
 def run_model_detections(detector, image_path, confidence, run_id):
     results = detector.predict(source=str(image_path), conf=confidence, verbose=False)
     result = results[0] if results else None
-    return detections_from_result(image_path, result, run_id)
+    return apply_sidewalk_check(image_path, detections_from_result(image_path, result, run_id), run_id)
 
 
 def _image_size_key(image_path):
@@ -3227,7 +3807,11 @@ def run_model_detections_batch(detector, image_paths, confidence, run_ids, batch
                 )
             )
             for index, result in zip(chunk, results):
-                detections[index] = detections_from_result(image_paths[index], result, run_ids[index])
+                detections[index] = apply_sidewalk_check(
+                    image_paths[index],
+                    detections_from_result(image_paths[index], result, run_ids[index]),
+                    run_ids[index],
+                )
     return detections
 
 
@@ -3423,5 +4007,6 @@ async def protect_dataset_images(request: Request, call_next):
     return await call_next(request)
 
 
+(ROOT / "data").mkdir(exist_ok=True)
 app.mount("/data", StaticFiles(directory=ROOT / "data"), name="data")
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

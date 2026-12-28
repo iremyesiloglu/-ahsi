@@ -57,12 +57,58 @@ const workOrderPriorityLabels = {
 
 const workOrderDepartments = ["Fen İşleri", "Ulaşım", "Park ve Bahçeler"];
 
-const suggestedDepartmentByCategory = {
-  missing_ramp: "Fen İşleri",
-  obstacle: "Ulaşım",
-  surface_problem: "Fen İşleri",
-  inaccessible_facility: "Park ve Bahçeler",
-  other: "Fen İşleri",
+/* İş türü; birim, başlık ve açıklama önerisi buradan gelir, çalışan değiştirebilir. */
+const jobTypes = {
+  ramp: {
+    label: "Rampa yapımı",
+    department: "Fen İşleri",
+    title: "Kaldırıma erişim rampası yapılması",
+    instructions: "Kaldırım yüksekliğini ve geçiş genişliğini ölçün. Tekerlekli sandalyenin çıkabileceği rampa yapın.",
+  },
+  obstacle: {
+    label: "Engel kaldırma",
+    department: "Ulaşım",
+    title: "Kaldırımdaki engelin kaldırılması",
+    instructions: "Geçişi kapatan engeli kaldırın. Kalan geçiş genişliğini ölçüp not edin.",
+  },
+  relocate: {
+    label: "Direk, levha veya konteyner taşıma",
+    department: "Fen İşleri",
+    title: "Kaldırımdaki direk, levha veya konteynerin taşınması",
+    instructions: "Yaya geçişini daraltan öğenin yerini belirleyin ve uygun noktaya taşıyın. Kalan geçiş genişliğini ölçün.",
+  },
+  pruning: {
+    label: "Ağaç ve bitki budama",
+    department: "Park ve Bahçeler",
+    title: "Kaldırıma taşan ağaç veya bitkinin budanması",
+    instructions: "Kaldırıma taşan dal ve otları temizleyin; baş hizasında dal bırakmayın.",
+  },
+  repair: {
+    label: "Kaldırım onarımı",
+    department: "Fen İşleri",
+    title: "Bozuk kaldırım yüzeyinin onarılması",
+    instructions: "Kırık veya çökmüş bölümü yenileyin. Yüzeyde basamak ve boşluk kalmasın.",
+  },
+  facility: {
+    label: "Durak veya tesis düzenleme",
+    department: "Park ve Bahçeler",
+    title: "Tesis veya durağın erişilebilir hâle getirilmesi",
+    instructions: "Girişe basamaksız ulaşım olup olmadığını kontrol edin ve eksikleri giderin.",
+  },
+  inspection: {
+    label: "Yerinde inceleme",
+    department: "Fen İşleri",
+    title: "Erişilebilirlik sorununun yerinde incelenmesi",
+    instructions: "Sorunu yerinde görün, ölçü ve fotoğraf alın, yapılacak işi belirleyin.",
+  },
+};
+
+const jobTypeByCategory = {
+  missing_ramp: "ramp",
+  obstacle: "obstacle",
+  surface_problem: "repair",
+  inaccessible_facility: "facility",
+  other: "inspection",
 };
 
 const citizenCategoryLabels = {
@@ -147,6 +193,13 @@ const state = {
   verifyOrderId: null,
   verificationErrors: {},
   verificationBusy: false,
+  orderDraft: null,
+  completeOrderId: null,
+  users: [],
+  assignees: [],
+  orderReceiver: "",
+  reportSuggestions: {},
+  mapFitted: false,
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -257,7 +310,13 @@ function showView(name) {
     if (button.dataset.viewTab === name) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
-  if (name === "map") state.map?.invalidateSize();
+  if (name === "home") renderHome();
+  if (name === "map" && state.map) {
+    state.map.invalidateSize();
+    // Harita gizliyken boyutu bilinmez; ilk açılışta Düzce'ye oturt.
+    if (!state.mapFitted && !hasSelection()) state.map.fitBounds(DUZCE_MAP_BOUNDS);
+    state.mapFitted = true;
+  }
 }
 
 function closeReview() {
@@ -287,7 +346,14 @@ function showLogin(message = "") {
   state.regionPoint = null;
   state.regionRect?.remove();
   state.regionRect = null;
-  showView("map");
+  state.workOrders = [];
+  state.citizenReports = [];
+  state.overview = null;
+  state.assignees = [];
+  state.reportSuggestions = {};
+  state.orderReceiver = "";
+  $("#orderReceiver").value = "";
+  showView("home");
   $("#districtSelect").value = "";
   $("#categorySelect").value = "";
   state.draftRect?.remove();
@@ -301,6 +367,10 @@ function showLogin(message = "") {
   state.selectedFindingId = null;
   state.reviewFeedback = "";
   state.reviewBusy = false;
+  for (const selector of ["#orderDialog", "#completeDialog"]) $(selector).close();
+  state.users = [];
+  $("#userList").innerHTML = "";
+  $("#usersTab").hidden = true;
   state.workOrders = [];
   state.citizenReports = [];
   state.reportFilter = "all";
@@ -354,6 +424,8 @@ async function loadOverview() {
     return;
   }
   renderOverview();
+  // Mapillary düğmesi yalnızca anahtar tanımlıysa gösterilir.
+  renderWorkOrders();
 }
 
 function renderOverview() {
@@ -377,6 +449,126 @@ function renderOverview() {
     `${orders.open} açık iş emri${orders.overdue ? ` (${orders.overdue} gecikmiş)` : ""}`,
   );
   setBadge("#reportsBadge", reports.new, `${reports.new} yeni vatandaş bildirimi`);
+  renderHome();
+}
+
+/* Açılış ekranı: çalışanın bugün bakması gereken işler */
+
+function openOrders() {
+  return state.workOrders.filter((order) => order.status !== "completed");
+}
+
+function orderReceiverText(order) {
+  return [order.department, order.assigned_user_name, order.assignee].filter(Boolean).join(" · ");
+}
+
+function captureLine(image) {
+  const point = state.geoPoints.find((item) => item.image === image);
+  const date = formatCaptureDate(point?.captured_at);
+  return date ? `Çekim: ${date}` : "Çekim tarihi bilinmiyor";
+}
+
+function homeOrderRow(order) {
+  const today = dateAfterDays(0);
+  const late = orderIsOverdue(order);
+  const due = !order.due_date ? "Son tarih yok"
+    : late ? `Gecikti, son tarih ${formatDueDate(order.due_date)}`
+      : order.due_date === today ? "Bugün bitmeli" : `Son tarih ${formatDueDate(order.due_date)}`;
+  return `
+    <li><button type="button" class="home-row" data-home-order="${escapeHtml(order.id)}">
+      <span><strong>${escapeHtml(order.title)}</strong>
+      <small>${escapeHtml([order.address || order.district, orderReceiverText(order)].filter(Boolean).join(" · "))}</small></span>
+      <em class="${late ? "late" : ""}">${escapeHtml(due)}</em>
+    </button></li>`;
+}
+
+function renderHome() {
+  if (!state.user) return;
+  const today = dateAfterDays(0);
+  const open = openOrders();
+  const mine = open.filter((order) => order.assigned_user_id === state.user.id);
+  const late = open.filter(orderIsOverdue);
+  const dueToday = open.filter((order) => order.due_date === today);
+  const byDate = (a, b) => (a.due_date || "9999").localeCompare(b.due_date || "9999");
+  const reports = state.citizenReports.filter((report) => report.status === "new");
+  const findings = state.findings.filter((item) => item.queueState === "pending" || item.queueState === "approved");
+  const waiting = state.overview
+    ? state.overview.findings.pending + state.overview.findings.approved_waiting
+    : findings.length;
+
+  const total = mine.length + late.length + dueToday.length + reports.length + waiting;
+  const day = new Date().toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" });
+  $("#homeSummary").textContent = `${day} · ${total ? "Sizi bekleyenler aşağıda." : "Bekleyen iş yok."}`;
+  const tiles = [
+    ["mine", mine.length, "Bana gelen iş"],
+    ["late", late.length, "Geciken iş"],
+    ["today", dueToday.length, "Bugün bitecek iş"],
+    ["reports", reports.length, "Yeni bildirim"],
+    ["findings", waiting, "İncelenecek bulgu"],
+  ];
+  $("#homeTiles").innerHTML = tiles.map(([key, count, label]) => `
+    <button type="button" class="home-tile${key === "late" && count ? " late" : ""}" data-home-tile="${key}">
+      <strong>${count}</strong><span>${label}</span>
+    </button>`).join("");
+
+  const list = (title, rows, count, tile) => !rows.length ? "" : `
+    <section class="panel home-list">
+      <div class="panel-heading"><h3>${title}</h3>${count > rows.length ? `<button type="button" class="button-secondary" data-home-tile="${tile}">Tümünü gör (${count})</button>` : ""}</div>
+      <ul>${rows.join("")}</ul>
+    </section>`;
+  const pressing = [...late, ...dueToday].sort(byDate);
+  const html = [
+    list("Geciken ve bugün bitecek işler", pressing.slice(0, 5).map(homeOrderRow), pressing.length, late.length ? "late" : "today"),
+    list("Bana gelen işler", [...mine].sort(byDate).slice(0, 5).map(homeOrderRow), mine.length, "mine"),
+    list("Yeni vatandaş bildirimleri", reports.slice(0, 5).map((report) => `
+      <li><button type="button" class="home-row" data-home-report="${escapeHtml(report.id)}">
+        <span><strong>${escapeHtml(citizenCategoryLabels[report.category] ?? report.category)}</strong>
+        <small>${escapeHtml(report.description ?? "")}</small></span>
+        <em>${escapeHtml(formatEpochSeconds(report.created_at))}</em>
+      </button></li>`), reports.length, "reports"),
+    list("İncelenecek bulgular", findings.slice(0, 5).map((item) => `
+      <li><button type="button" class="home-row with-photo" data-home-finding="${escapeHtml(item.id)}">
+        <img src="${findingThumb(item)}" alt="" loading="lazy">
+        <span><strong>${escapeHtml(classLabels[item.class_name] ?? item.class_name)}</strong>
+        <small>${escapeHtml(captureLine(item.image))}</small></span>
+        <em>${escapeHtml(findingStateLabels[item.queueState])}</em>
+      </button></li>`), waiting, "findings"),
+  ].join("");
+  $("#homeLists").innerHTML = html || `
+    <div class="panel empty-state">
+      <p>Şu an bekleyen iş, bildirim veya bulgu yok. Haritadan bir bölge seçip sokak görsellerini inceleyebilirsiniz.</p>
+      <button class="primary-button" type="button" data-home-tile="map">Haritayı aç</button>
+    </div>`;
+}
+
+function openHomeTile(key) {
+  if (key === "reports") {
+    state.reportFilter = "new";
+    renderCitizenReports();
+    showView("reports");
+  } else if (key === "findings") {
+    state.queueFilter = "queue";
+    renderFindings();
+    showView("findings");
+  } else if (key === "map") {
+    showView("map");
+  } else {
+    state.orderFilter = key === "mine" ? "open" : key;
+    state.orderReceiver = key === "mine" ? "me" : "";
+    $("#orderReceiver").value = state.orderReceiver;
+    renderWorkOrders();
+    showView("orders");
+  }
+  window.scrollTo({ top: 0, behavior: "auto" });
+}
+
+async function refreshHome() {
+  try {
+    await Promise.all([loadWorkOrders(), loadCitizenReports()]);
+    await loadOverview();
+  } catch (error) {
+    showNotice(`Liste yenilenemedi. ${error.message}`);
+  }
 }
 
 async function startSession(user) {
@@ -384,11 +576,12 @@ async function startSession(user) {
   $("#loginScreen").hidden = true;
   $("#appHeader").hidden = false;
   $("#appMain").hidden = false;
-  const roleLabels = { admin: "Yönetici", reviewer: "İncelemeci", viewer: "Salt okunur" };
   $("#currentUser").textContent = `${user.username} · ${roleLabels[user.role] ?? user.role}`;
+  $("#usersTab").hidden = user.role !== "admin";
   initMap();
   try {
     await loadDistricts();
+    state.assignees = await fetchJson("/api/assignees");
     await loadWorkOrders();
     await loadCitizenReports();
     await loadGeoPoints();
@@ -918,6 +1111,7 @@ function renderGalleryCard(item) {
       </span>
       <span class="gallery-card-body">
         <strong>${escapeHtml(category || district)}</strong>
+        <small>${escapeHtml(captureLine(item.image))}</small>
       </span>
     </button>`;
 }
@@ -1031,6 +1225,12 @@ function refreshFindings() {
   if (state.selectedImage) renderReview();
 }
 
+/* Kartta karenin tamamı yerine sorunun çevresi görünsün. */
+function findingThumb(item) {
+  const box = item.bbox?.length === 4 ? `&box=${item.bbox.map((value) => Math.round(value)).join(",")}` : "";
+  return `/api/thumbnail?image=${encodeURIComponent(item.image)}&w=480${box}`;
+}
+
 function renderFindingCard(item) {
   const order = item.queueState === "ordered" ? orderForFinding(item.id) : null;
   const notes = [];
@@ -1043,13 +1243,13 @@ function renderFindingCard(item) {
   const active = item.id === state.selectedFindingId ? " active" : "";
   return `
     <article class="finding-card state-${item.queueState}${active}" data-finding-card="${escapeHtml(item.id)}">
-      ${photoButton(`/${item.image}`, classLabels[item.class_name] ?? item.class_name, `<img src="/${escapeHtml(item.image)}" alt="" loading="lazy">`, item.image)}
+      ${photoButton(`/${item.image}`, classLabels[item.class_name] ?? item.class_name, `<img src="${findingThumb(item)}" alt="Sorunun yakından görünümü" loading="lazy">`, item.image)}
       <div>
         <div class="card-heading">
           <strong>${escapeHtml(classLabels[item.class_name] ?? item.class_name)}</strong>
           <span class="status-pill state-${item.queueState}">${escapeHtml(findingStateLabels[item.queueState])}</span>
         </div>
-        <p>${escapeHtml(item.imageName)} · %${Math.round(Number(item.confidence) * 100)} güven · <span class="impact-${escapeHtml(item.accessibility_impact)}">${escapeHtml(impactLabels[item.accessibility_impact] ?? item.accessibility_impact)}</span></p>
+        <p>${escapeHtml(item.imageName)} · %${Math.round(Number(item.confidence) * 100)} güven · ${escapeHtml(captureLine(item.image))} · <span class="impact-${escapeHtml(item.accessibility_impact)}">${escapeHtml(impactLabels[item.accessibility_impact] ?? item.accessibility_impact)}</span></p>
         ${notes.join("")}
       </div>
       <button class="button-secondary" type="button" data-open-finding="${escapeHtml(item.id)}">İncele</button>
@@ -1450,6 +1650,7 @@ function renderReview() {
     ? (samplingCategoryLabels[point.sampling_category] ?? point.sampling_category)
     : "";
   $("#imageName").textContent = [point?.district || "Düzce", categoryLabel].filter(Boolean).join(" · ");
+  $("#imageCaptured").textContent = captureLine(record.image);
   syncAnalyzeButton($("#analyzeFrame"), record);
   const closeLabels = { map: "✕ Haritaya dön", findings: "✕ Bulgulara dön", orders: "✕ İş emirlerine dön" };
   const fromPlace = state.reviewOrigin === "map" && hasSelection();
@@ -1530,7 +1731,8 @@ function renderFindingPanel(record) {
   badge.textContent = findingStateLabels[queueState];
   $("#findingMeta").innerHTML =
     `${escapeHtml(imageName)} · %${Math.round(Number(detection.confidence) * 100)} güven · ` +
-    `<span class="impact-${escapeHtml(detection.accessibility_impact)}">${escapeHtml(impactLabels[detection.accessibility_impact] ?? detection.accessibility_impact)}</span>`;
+    `<span class="impact-${escapeHtml(detection.accessibility_impact)}">${escapeHtml(impactLabels[detection.accessibility_impact] ?? detection.accessibility_impact)}</span>` +
+    (detection.model_version === "sidewalk_check" ? "<br>Kutu, sorunun yaklaşık yerini gösterir." : "");
 
   const reasonNote = $("#findingReasonNote");
   if (queueState === "eliminated") {
@@ -1590,15 +1792,14 @@ function renderFindingPanel(record) {
     $("#goToOrder").dataset.orderId = order.id;
   } else if (queueState === "approved" && canManage()) {
     orderBox.hidden = false;
-    const form = $("#findingOrderForm");
-    if (form.dataset.detectionId !== detection.id) {
-      form.dataset.detectionId = detection.id;
-      $("#findingDepartment").value = suggestedDepartmentByCategory[detection.class_name] ?? "Fen İşleri";
-      $("#findingPriority").value = "normal";
-      $("#findingDueDate").value = "";
-    }
-    form.querySelector('button[type="submit"]').disabled = state.reviewBusy;
+    $("#openFindingOrder").disabled = state.reviewBusy;
   }
+
+  const reviewer = $("#findingReviewer");
+  reviewer.hidden = !detection.reviewed_by || queueState === "pending";
+  reviewer.textContent = reviewer.hidden
+    ? ""
+    : `${queueState === "eliminated" ? "Eleyen" : "Onaylayan"}: ${detection.reviewed_by} · ${formatEpochSeconds(detection.reviewed_at)}`;
 
   $("#reviewFeedback").textContent = readonly
     ? "Salt okunur rol: bulguları inceleyebilirsiniz ancak karar veremez veya iş emri oluşturamazsınız."
@@ -1634,35 +1835,213 @@ async function submitReview(body, message) {
   }
 }
 
-async function createFindingOrder() {
-  if (!canManage() || state.reviewBusy || !state.selectedFindingId) return;
-  const detectionId = state.selectedFindingId;
-  state.reviewBusy = true;
-  state.reviewFeedback = "";
-  renderReview();
+/* İş emri oluşturma penceresi */
+
+function dateAfterDays(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function reportOrderDraft(report) {
+  const src = `/api/citizen-reports/${encodeURIComponent(report.id)}/photo`;
+  const label = citizenCategoryLabels[report.category] ?? report.category;
+  return {
+    url: `/api/citizen-reports/${encodeURIComponent(report.id)}/work-orders`,
+    category: report.category,
+    label,
+    text: report.description ?? "",
+    photo: report.photo_available
+      ? photoButton(src, `Vatandaş bildirimi · ${label}`, `<img src="${src}" alt="Vatandaşın eklediği sorun fotoğrafı">`)
+      : '<div class="expired-report-photo">Fotoğrafın saklama süresi dolmuş.</div>',
+    latitude: report.latitude,
+    longitude: report.longitude,
+    facts: [
+      ["Kaynak", "Vatandaş bildirimi"],
+      ["Bildirim tarihi", formatEpochSeconds(report.created_at)],
+      ["Takip kodu", formatTrackingCode(report.tracking_code)],
+    ],
+  };
+}
+
+function findingOrderDraft(record, detection) {
+  const point = state.geoPoints.find((item) => item.image === record.image) ?? {};
+  const label = classLabels[detection.class_name] ?? detection.class_name;
+  return {
+    url: `/api/detections/${encodeURIComponent(detection.id)}/work-orders`,
+    category: detection.class_name,
+    label,
+    text: detection.field_note ?? "",
+    photo: photoButton(
+      `/${record.image}`,
+      label,
+      `<img src="/${escapeHtml(record.image)}" alt="Bulgunun sokak fotoğrafı; sorun kutuyla işaretli">`,
+      record.image,
+    ),
+    bbox: detection.bbox,
+    latitude: point.latitude,
+    longitude: point.longitude,
+    facts: [
+      ["Kaynak", "Model bulgusu"],
+      ["Çekim tarihi", formatCaptureDate(point.captured_at) || "Bilinmiyor"],
+      ["Onaylayan", detection.reviewed_by ?? ""],
+      ["İlçe", record.district ?? point.district ?? ""],
+    ],
+  };
+}
+
+function osmLink(latitude, longitude, label = "Konumu haritada aç") {
+  if (latitude == null || longitude == null) return "";
+  return `<a href="https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=18/${latitude}/${longitude}" target="_blank" rel="noopener">${escapeHtml(label)}</a>`;
+}
+
+function openOrderDialog(draft) {
+  if (!canManage()) return;
+  state.orderDraft = draft;
+  const form = $("#orderCreateForm");
+  form.reset();
+  $("#orderProblemPhoto").innerHTML = draft.photo;
+  markProblemOnPhoto($("#orderProblemPhoto img"), draft.bbox);
+  $("#orderProblemTitle").textContent = draft.label;
+  $("#orderProblemText").textContent = draft.text;
+  $("#orderProblemFacts").innerHTML = draft.facts
+    .filter(([, value]) => value)
+    .map(([name, value]) => `<div><dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd></div>`)
+    .join("") + `<div><dt>Konum</dt><dd>${osmLink(draft.latitude, draft.longitude) || "Bilinmiyor"}</dd></div>`;
+  draft.touched = new Set();
+  const suggested = jobTypeByCategory[draft.category] ?? "inspection";
+  $("#orderJobTypes").innerHTML = Object.entries(jobTypes).map(([value, job]) =>
+    `<label><input type="radio" name="job_type" value="${value}" ${value === suggested ? "checked" : ""} required><span>${escapeHtml(job.label)}</span></label>`).join("");
+  $("#orderAssignedUser").innerHTML = assigneeOptionsHtml(0);
+  applyJobType(suggested);
+  $("#orderDueDate").min = dateAfterDays(0);
+  setDueDate(dateAfterDays(14));
+  $("#assigneeOptions").innerHTML = [...new Set(state.workOrders.map((order) => order.assignee).filter(Boolean))]
+    .map((name) => `<option value="${escapeHtml(name)}"></option>`).join("");
+  $("#findOrderAddress").disabled = draft.latitude == null;
+  $("#findOrderAddress").textContent = "Konumdan bul";
+  $("#orderAddressStatus").textContent = "";
+  $("#orderDialogError").textContent = "";
+  $("#submitOrder").disabled = false;
+  renderOrderSummaryLine();
+  $("#orderDialog").showModal();
+  $("#orderDialog").scrollTop = 0;
+}
+
+function assigneeOptionsHtml(selected, selectedName = "") {
+  const people = [...state.assignees];
+  if (selected && !people.some((item) => item.id === selected)) {
+    people.push({ id: selected, username: `${selectedName || "çalışan"} (hesabı kapalı)` });
+  }
+  return `<option value="0">Kişi seçilmedi, birime gider</option>${people.map((item) =>
+    `<option value="${item.id}" ${item.id === selected ? "selected" : ""}>${escapeHtml(item.username)}${item.id === state.user?.id ? " (siz)" : ""}</option>`).join("")}`;
+}
+
+/* İş türü değişince önerileri yenile; çalışanın elle yazdığına dokunma. */
+function applyJobType(value) {
+  const job = jobTypes[value];
+  const touched = state.orderDraft?.touched ?? new Set();
+  if (!job) return;
+  if (!touched.has("title")) $("#orderTitle").value = job.title;
+  if (!touched.has("instructions")) $("#orderInstructions").value = job.instructions;
+  if (!touched.has("department")) {
+    $(`#orderCreateForm input[name="department"][value="${job.department}"]`).checked = true;
+  }
+}
+
+function renderOrderSummaryLine() {
+  const values = new FormData($("#orderCreateForm"));
+  const person = state.assignees.find((item) => item.id === Number(values.get("assigned_user_id")));
+  const team = String(values.get("assignee") ?? "").trim();
+  const receiver = `${values.get("department")} birimi${person ? `, ${person.username}` : ""}${team ? `, ${team}` : ""}`;
+  $("#orderSummaryLine").innerHTML =
+    `<strong>Gideceği yer:</strong> ${escapeHtml(receiver)}. <strong>Son tarih:</strong> ${escapeHtml(formatDueDate(values.get("due_date")))}.` +
+    `<small>${person
+      ? `${escapeHtml(person.username)} bu işi “Bugün” ekranında görür.`
+      : "İş, birimin iş emri listesinde görünür."} E-posta veya SMS gönderilmez.</small>`;
+}
+
+function markProblemOnPhoto(image, bbox) {
+  if (!image || !bbox) return;
+  const mark = () => {
+    const [x1, y1, x2, y2] = bbox;
+    const box = document.createElement("span");
+    box.className = "problem-box";
+    box.style.left = `${(x1 / image.naturalWidth) * 100}%`;
+    box.style.top = `${(y1 / image.naturalHeight) * 100}%`;
+    box.style.width = `${((x2 - x1) / image.naturalWidth) * 100}%`;
+    box.style.height = `${((y2 - y1) / image.naturalHeight) * 100}%`;
+    image.after(box);
+  };
+  if (image.complete && image.naturalWidth) mark();
+  else image.addEventListener("load", mark, { once: true });
+}
+
+function setDueDate(value) {
+  $("#orderDueDate").value = value;
+  for (const chip of $$("#orderDialog [data-due-days]")) {
+    const active = dateAfterDays(Number(chip.dataset.dueDays)) === value;
+    chip.classList.toggle("active", active);
+    chip.setAttribute("aria-pressed", String(active));
+  }
+  if (state.orderDraft && $("#orderJobTypes").children.length) renderOrderSummaryLine();
+}
+
+async function findOrderAddress() {
+  const draft = state.orderDraft;
+  if (!draft || draft.latitude == null) return;
+  const button = $("#findOrderAddress");
+  button.disabled = true;
+  button.textContent = "Aranıyor…";
+  $("#orderAddressStatus").textContent = "";
   try {
-    const order = await fetchJson(`/api/detections/${encodeURIComponent(detectionId)}/work-orders`, {
+    const params = new URLSearchParams({ latitude: draft.latitude, longitude: draft.longitude });
+    const result = await fetchJson(`/api/places/reverse?${params}`);
+    if (state.orderDraft !== draft) return;
+    $("#orderAddress").value = result.address;
+    $("#orderAddressStatus").textContent = "OpenStreetMap’ten bulundu; kaydetmeden önce kontrol edin.";
+  } catch (error) {
+    if (state.orderDraft === draft) $("#orderAddressStatus").textContent = error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Konumdan bul";
+  }
+}
+
+async function submitOrderDialog() {
+  const draft = state.orderDraft;
+  if (!draft || !canManage()) return;
+  const values = new FormData($("#orderCreateForm"));
+  const button = $("#submitOrder");
+  button.disabled = true;
+  $("#orderDialogError").textContent = "";
+  try {
+    const order = await fetchJson(draft.url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        department: $("#findingDepartment").value,
-        priority: $("#findingPriority").value || "normal",
-        due_date: $("#findingDueDate").value || "",
+        ...Object.fromEntries(
+          ["title", "job_type", "department", "assignee", "address", "priority", "due_date", "instructions"]
+            .map((name) => [name, String(values.get(name) ?? "").trim()])
+        ),
+        assigned_user_id: Number(values.get("assigned_user_id")) || 0,
       }),
     });
-    const message = `İş emri oluşturuldu: ${order.title} · ${order.department}.`;
-    state.reviewFeedback = message;
+    $("#orderDialog").close();
+    state.orderDraft = null;
+    state.reviewFeedback = "";
     await loadWorkOrders();
-    await loadRecords();
-    await loadCitizenReports();
-    await loadGeoPoints();
-    showNotice(message);
+    const created = state.workOrders.find((item) => item.id === order.id);
+    showNotice(`İş emri gönderildi: ${created ? orderReceiverText(created) : ""} · No ${order.id.slice(0, 8).toUpperCase()}.`);
+    focusOrder(order.id);
+    void Promise.all([loadCitizenReports(), loadRecords(), loadGeoPoints(), loadOverview()]).catch(() => {
+      showNotice("Liste yenilenemedi. Sayfayı yenileyin.");
+    });
   } catch (error) {
-    state.reviewFeedback = `İş emri oluşturulamadı: ${error.message}`;
-    showNotice(`İş emri oluşturulamadı. ${error.message}`);
+    $("#orderDialogError").textContent = `İş emri oluşturulamadı. ${error.message}`;
   } finally {
-    state.reviewBusy = false;
-    renderReview();
+    button.disabled = false;
   }
 }
 
@@ -1672,6 +2051,7 @@ async function loadWorkOrders() {
   state.workOrders = await fetchJson("/api/work-orders");
   refreshFindings();
   renderWorkOrders();
+  renderHome();
 }
 
 function formatTrackingCode(code) {
@@ -1705,7 +2085,26 @@ function renderVerificationCompare(order, verification) {
         `<img src="/api/thumbnail?image=${encodeURIComponent(before.image || "")}&w=640" alt="Önce: iş emrinin ilk karesi">`,
         before.image || "",
       );
+  const uploaded = verification.source === "upload";
   const afterDate = formatCaptureDate(verification.captured_at);
+  if (uploaded) {
+    const afterCaption = "Sonra · Ekibin fotoğrafı";
+    const timing = verification.captured_after_work
+      ? ""
+      : `<p class="verification-note warn">Bu fotoğraf ${escapeHtml(afterDate)} tarihli, yani iş emri açılmadan önce çekilmiş. İş bittikten sonra çekilen bir fotoğraf ekleyin.</p>`;
+    return `
+      <div class="verification-compare">
+        <figure class="verification-figure">
+          ${beforeMedia}
+          <figcaption>${beforeCaption}${beforeDate ? ` · ${escapeHtml(beforeDate)}` : ""}</figcaption>
+        </figure>
+        <figure class="verification-figure">
+          ${photoButton(verification.photo_url, afterCaption, `<img src="${escapeHtml(verification.photo_url)}" alt="Sonra: ekibin eklediği fotoğraf">`)}
+          <figcaption>${afterCaption} · ${escapeHtml(afterDate || `${formatEpochSeconds(verification.created_at)} tarihinde yüklendi`)}</figcaption>
+        </figure>
+      </div>
+      ${timing}`;
+  }
   const completedDate = formatEpochSeconds(order.completed_at);
   const targetYear = Number(verification.target_capture_year) || 2026;
   const captureYearOk = typeof verification.capture_year_ok === "boolean"
@@ -1753,14 +2152,22 @@ function renderOrderVerification(order) {
   }
   const error = state.verificationErrors[order.id];
   const errorHtml = error ? `<p class="verification-error" role="alert">${escapeHtml(error)}</p>` : "";
+  const busy = state.verificationBusy ? "disabled" : "";
+  const photoTools = (label) => `
+    <div class="inline-actions">
+      <label class="primary-button file-button">${label}<input type="file" accept="image/jpeg,image/png,image/webp" data-after-photo="${id}" ${busy}></label>
+      ${state.overview?.mapillary_available
+        ? `<button class="button-secondary" type="button" data-order-verify="${id}" ${busy}>Mapillary’den getir</button>`
+        : ""}
+    </div>`;
   const verifyButton = canAct
-    ? `<button class="primary-button" type="button" data-order-verify="${id}" ${state.verificationBusy ? "disabled" : ""}>Yeni fotoğrafla doğrula</button>`
+    ? photoTools("“Sonra” fotoğrafı ekle")
     : '<p class="verification-hint">Doğrulama için yönetici veya incelemeci yetkisi gerekir.</p>';
   if (!latest) {
     return `
       <section class="verification-panel">
         <div class="verification-head"><h4>Çözüm doğrulaması</h4></div>
-        <p class="verification-hint">İş emri tamamlandı olarak işaretlendi. “Yeni fotoğrafla doğrula” düğmesi aynı noktanın Mapillary’deki güncel sokak fotoğrafını getirir ve iş emrinin ilk karesiyle yan yana gösterir. Kareye bakıp sorunun gerçekten giderilip giderilmediğine karar verin.</p>
+        <p class="verification-hint">İş tamamlandı olarak kaydedildi, ama henüz fotoğrafla doğrulanmadı. İş bittikten sonra çekilen fotoğrafı ekleyin; ilk fotoğrafla yan yana görünür.</p>
         ${errorHtml}
         ${verifyButton}
       </section>`;
@@ -1770,7 +2177,7 @@ function renderOrderVerification(order) {
     const verdictLabel = verificationVerdictLabels[latest.verdict] ?? latest.verdict;
     const decidedDate = formatEpochSeconds(latest.decided_at);
     const reverifyButton = canAct
-      ? `<button class="button-secondary" type="button" data-order-verify="${id}" ${state.verificationBusy ? "disabled" : ""}>Yeniden fotoğrafla doğrula</button>`
+      ? `<details class="order-edit"><summary>Fotoğrafı değiştir</summary>${photoTools("Yeni fotoğraf ekle")}</details>`
       : "";
     return `
       <section class="verification-panel">
@@ -1791,10 +2198,10 @@ function renderOrderVerification(order) {
   const resolvedDisabled = !capturedAfterWork || state.verificationBusy ? "disabled" : "";
   const resolvedTitle = capturedAfterWork
     ? ""
-    : ' title="Doğrulama karesi iş bitiminden önce çekildiği için “Sorun giderildi” seçilemez"';
+    : ' title="Fotoğraf işten önce çekildiği için “Sorun giderildi” seçilemez"';
   const verdictHint = capturedAfterWork
     ? "“Sorun devam ediyor” seçilirse iş emri yeniden “Çalışma sürüyor” durumuna alınır."
-    : "Bu doğrulama karesi iş emrinin tamamlanmasından önce çekildiği için “Sorun giderildi” seçilemez; Mapillary’de iş bitiminden sonra çekilmiş yeni bir kare yok.";
+    : "Bu fotoğraf işten önce çekildiği için “Sorun giderildi” seçilemez.";
   const verdictActions = canAct
     ? `
       <label for="verification-note-${id}">Doğrulama notu (isteğe bağlı)</label>
@@ -1803,7 +2210,8 @@ function renderOrderVerification(order) {
         <button class="primary-button verification-resolved" type="button" data-verification-verdict="resolved" data-order-id="${id}" ${resolvedDisabled}${resolvedTitle}>Sorun giderildi</button>
         <button class="button-secondary verification-ongoing" type="button" data-verification-verdict="ongoing" data-order-id="${id}" ${disabled}>Sorun devam ediyor</button>
       </div>
-      <p class="verification-hint">${escapeHtml(verdictHint)}</p>`
+      <p class="verification-hint">${escapeHtml(verdictHint)}</p>
+      <details class="order-edit"><summary>Fotoğrafı değiştir</summary>${photoTools("Yeni fotoğraf ekle")}</details>`
     : '<p class="verification-hint">Değerlendirme için yönetici veya incelemeci yetkisi gerekir.</p>';
   return `
     <section class="verification-panel">
@@ -1817,22 +2225,125 @@ function renderOrderVerification(order) {
     </section>`;
 }
 
+function orderIsOverdue(order) {
+  return order.status !== "completed" && Boolean(order.due_date) && order.due_date < dateAfterDays(0);
+}
+
+function orderPhoto(order) {
+  if (order.source_type === "finding") {
+    if (!order.image) return "";
+    return photoButton(
+      `/${order.image}`,
+      order.title ?? "İş emri",
+      `<img src="/api/thumbnail?image=${encodeURIComponent(order.image)}&w=480" alt="Bulgunun sokak fotoğrafı" loading="lazy">`,
+      order.image,
+    );
+  }
+  if (!order.report_photo_name) return '<div class="expired-report-photo">Fotoğrafın saklama süresi dolmuş.</div>';
+  const src = `/api/citizen-reports/${encodeURIComponent(order.report_id)}/photo`;
+  return photoButton(src, order.title ?? "İş emri", `<img src="${src}" alt="Vatandaşın eklediği sorun fotoğrafı" loading="lazy">`);
+}
+
+function renderOrderEditForm(order) {
+  const id = escapeHtml(order.id);
+  const options = (entries, selected) => entries.map(([value, label]) =>
+    `<option value="${escapeHtml(value)}" ${selected === value ? "selected" : ""}>${escapeHtml(label)}</option>`).join("");
+  return `
+    <details class="order-edit">
+      <summary>Bilgileri düzenle</summary>
+      <form class="order-form" data-order-id="${id}">
+        <div class="form-row">
+          <div>
+            <label for="order-job-${id}">İş türü</label>
+            <select id="order-job-${id}" name="job_type">${options([["", "Seçilmedi"], ...Object.entries(jobTypes).map(([value, job]) => [value, job.label])], order.job_type ?? "")}</select>
+          </div>
+          <div>
+            <label for="order-department-${id}">Birim</label>
+            <select id="order-department-${id}" name="department">${options(workOrderDepartments.map((name) => [name, name]), order.department)}</select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div>
+            <label for="order-user-${id}">Çalışan</label>
+            <select id="order-user-${id}" name="assigned_user_id">${assigneeOptionsHtml(order.assigned_user_id ?? 0, order.assigned_user_name)}</select>
+          </div>
+          <div>
+            <label for="order-assignee-${id}">Saha ekibi</label>
+            <input id="order-assignee-${id}" name="assignee" maxlength="80" value="${escapeHtml(order.assignee || "")}">
+          </div>
+        </div>
+        <label for="order-address-${id}">Adres</label>
+        <input id="order-address-${id}" name="address" maxlength="300" value="${escapeHtml(order.address || "")}">
+        <div class="form-row">
+          <div>
+            <label for="order-priority-${id}">Öncelik</label>
+            <select id="order-priority-${id}" name="priority">${options(Object.entries(workOrderPriorityLabels), order.priority ?? "normal")}</select>
+          </div>
+          <div>
+            <label for="order-due-${id}">Son tarih</label>
+            <input id="order-due-${id}" name="due_date" type="date" value="${escapeHtml(order.due_date || "")}">
+          </div>
+        </div>
+        <label for="order-status-${id}">Durum</label>
+        <select id="order-status-${id}" name="status">${options(Object.entries(workOrderStatusLabels), order.status)}</select>
+        <label for="order-instructions-${id}">Ekibe not</label>
+        <textarea id="order-instructions-${id}" name="instructions" rows="2" maxlength="2000">${escapeHtml(order.instructions || "")}</textarea>
+        <label for="order-note-${id}">Yapılan iş</label>
+        <textarea id="order-note-${id}" name="resolution_note" rows="2" maxlength="2000" placeholder="Durum “Tamamlandı” ise zorunlu">${escapeHtml(order.resolution_note || "")}</textarea>
+        <button class="primary-button" type="submit">Değişiklikleri kaydet</button>
+      </form>
+    </details>`;
+}
+
+function renderOrderHistory(order) {
+  const events = order.events ?? [];
+  if (!events.length) return "";
+  const line = (event) => {
+    const parts = [];
+    if (!event.old_status) parts.push(event.detail || `İş emri açıldı: ${event.new_department}`);
+    else {
+      if (event.old_status !== event.new_status) {
+        parts.push(`Durum: ${workOrderStatusLabels[event.old_status] ?? event.old_status} → ${workOrderStatusLabels[event.new_status] ?? event.new_status}`);
+      }
+      if (event.detail) parts.push(event.detail);
+      else if (event.old_department !== event.new_department) parts.push(`Birim: ${event.old_department} → ${event.new_department}`);
+      if (event.note) parts.push(event.note);
+      if (!parts.length) parts.push("Bilgiler güncellendi");
+    }
+    const when = new Date(Number(event.created_at) * 1000).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" });
+    return `<li><strong>${escapeHtml(parts.join(". "))}</strong><small>${escapeHtml(when)} · ${escapeHtml(event.changed_by_name ?? "bilinmiyor")}</small></li>`;
+  };
+  return `
+    <details class="order-history">
+      <summary>Durum geçmişi (${events.length})</summary>
+      <ol>${events.map(line).join("")}</ol>
+    </details>`;
+}
+
 function renderWorkOrderCard(order) {
   const editable = canManage();
-  const disabled = editable ? "" : "disabled";
   const isFinding = order.source_type === "finding";
   const priority = order.priority ?? "normal";
-  const source = isFinding
-    ? `Model bulgusu · ${escapeHtml(classLabels[order.class_name] ?? order.class_name ?? "")} · ${escapeHtml((order.image || "").split("/").pop())}`
-    : `Vatandaş bildirimi · ${escapeHtml(citizenCategoryLabels[order.report_category] ?? order.report_category ?? "")}`;
-  const description = isFinding ? "" : `<p>${escapeHtml(order.report_description ?? "")}</p>`;
-  const location = order.latitude != null && order.longitude != null
-    ? `<a href="https://www.openstreetmap.org/?mlat=${order.latitude}&mlon=${order.longitude}#map=18/${order.latitude}/${order.longitude}" target="_blank" rel="noopener">Konumu haritada aç</a>`
-    : "";
-  const openFrameButton = isFinding && order.image
+  const id = escapeHtml(order.id);
+  const overdue = orderIsOverdue(order);
+  const place = [order.address, order.address?.includes(order.district) ? "" : order.district].filter(Boolean).join(", ");
+  const problem = isFinding
+    ? `Model bulgusu · ${classLabels[order.class_name] ?? order.class_name ?? ""}`
+    : `Vatandaş bildirimi · ${citizenCategoryLabels[order.report_category] ?? order.report_category ?? ""}`;
+  const facts = [
+    ["Ne yapılacak", escapeHtml([order.job_type_label, order.instructions].filter(Boolean).join(": "))],
+    ["Kime gitti", `${escapeHtml(orderReceiverText(order))}${order.assigned_user_id && order.assigned_user_id === state.user?.id ? ' <span class="mine-pill">Size geldi</span>' : ""}`],
+    ["Nerede", `${escapeHtml(place || "Adres girilmemiş")}${order.latitude != null ? ` · ${osmLink(order.latitude, order.longitude, "Haritada aç")}` : ""}`],
+    ["Son tarih", `${escapeHtml(formatDueDate(order.due_date))}${overdue ? ' <span class="overdue-pill">Gecikti</span>' : ""}`],
+    ["Yapılan iş", escapeHtml(order.resolution_note || "")],
+  ].filter(([, value]) => value);
+  const nextStep = !editable ? "" : {
+    assigned: `<button class="primary-button" type="button" data-order-start="${id}">Çalışmayı başlat</button>`,
+    in_progress: `<button class="primary-button" type="button" data-order-complete="${id}">İşi tamamla</button>`,
+  }[order.status] ?? "";
+  const frameButton = isFinding && order.image
     ? `<button class="button-secondary" type="button" data-open-order-frame="${escapeHtml(order.image)}" data-detection-id="${escapeHtml(order.detection_id ?? "")}">Kareyi incele</button>`
     : "";
-  const id = escapeHtml(order.id);
 
   return `
     <article class="order-card priority-${escapeHtml(priority)}" id="work-order-${id}">
@@ -1842,68 +2353,41 @@ function renderWorkOrderCard(order) {
       </div>
       <div class="meta-row">
         <span>No: <strong>${escapeHtml(order.id.slice(0, 8).toUpperCase())}</strong></span>
-        <span class="priority-pill priority-${escapeHtml(priority)}">${escapeHtml(workOrderPriorityLabels[priority] ?? priority)} öncelik</span>
-        <span>Hedef: ${escapeHtml(formatDueDate(order.due_date))}</span>
+        ${priority === "urgent" ? '<span class="priority-pill priority-urgent">Acil</span>' : ""}
+        <span>${escapeHtml(problem)}</span>
       </div>
-      <p class="order-source">${source}</p>
-      ${description}
-      ${location || openFrameButton ? `<div class="meta-row">${location}${openFrameButton}</div>` : ""}
-      <form class="order-form" data-order-id="${id}">
-        <div class="form-row">
-          <div>
-            <label for="order-department-${id}">Sorumlu birim</label>
-            <select id="order-department-${id}" name="department" ${disabled}>
-              ${workOrderDepartments.map((department) =>
-                `<option value="${escapeHtml(department)}" ${order.department === department ? "selected" : ""}>${escapeHtml(department)}</option>`
-              ).join("")}
-            </select>
-          </div>
-          <div>
-            <label for="order-priority-${id}">Öncelik</label>
-            <select id="order-priority-${id}" name="priority" ${disabled}>
-              ${Object.entries(workOrderPriorityLabels).map(([value, label]) =>
-                `<option value="${escapeHtml(value)}" ${priority === value ? "selected" : ""}>${escapeHtml(label)}</option>`
-              ).join("")}
-            </select>
-          </div>
-        </div>
-        <div class="form-row">
-          <div>
-            <label for="order-status-${id}">Durum</label>
-            <select id="order-status-${id}" name="status" ${disabled}>
-              ${Object.entries(workOrderStatusLabels).map(([value, label]) =>
-                `<option value="${escapeHtml(value)}" ${order.status === value ? "selected" : ""}>${escapeHtml(label)}</option>`
-              ).join("")}
-            </select>
-          </div>
-          <div>
-            <label for="order-due-${id}">Hedef tarih</label>
-            <input id="order-due-${id}" name="due_date" type="date" value="${escapeHtml(order.due_date || "")}" ${disabled}>
-          </div>
-        </div>
-        <label for="order-note-${id}">Çözüm / saha notu</label>
-        <textarea id="order-note-${id}" name="resolution_note" rows="2" maxlength="2000" placeholder="Tamamlandı seçiliyorsa zorunlu" ${disabled}>${escapeHtml(order.resolution_note || "")}</textarea>
-        ${editable ? '<button class="primary-button" type="submit">İş emrini güncelle</button>' : ""}
-        <small>Son güncelleme: ${new Date(Number(order.updated_at) * 1000).toLocaleString("tr-TR")}</small>
-      </form>
+      <div class="order-summary">
+        <div class="order-photo">${orderPhoto(order)}${isFinding && order.image ? `<small class="capture-date">Çekim: ${escapeHtml(formatCaptureDate(order.captured_at) || "tarih bilinmiyor")}</small>` : ""}${!isFinding ? `<small class="capture-date">Bildirim: ${escapeHtml(formatEpochSeconds(order.report_created_at))}</small>` : ""}</div>
+        <dl class="fact-list">${facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>
+      </div>
+      ${isFinding || !order.report_description ? "" : `<p class="order-quote">“${escapeHtml(order.report_description)}”</p>`}
+      ${nextStep || frameButton ? `<div class="inline-actions">${nextStep}${frameButton}</div>` : ""}
       ${renderOrderVerification(order)}
+      ${renderOrderHistory(order)}
+      ${editable ? renderOrderEditForm(order) : ""}
+      <small class="order-audit">Oluşturan: ${escapeHtml(order.created_by_name ?? "bilinmiyor")} · Son güncelleme: ${escapeHtml(order.updated_by_name ?? "")} ${new Date(Number(order.updated_at) * 1000).toLocaleString("tr-TR")}</small>
     </article>`;
 }
 
 function renderWorkOrders() {
-  const orders = state.workOrders;
-  const counts = {
-    all: orders.length,
-    assigned: orders.filter((order) => order.status === "assigned").length,
-    in_progress: orders.filter((order) => order.status === "in_progress").length,
-    completed: orders.filter((order) => order.status === "completed").length,
+  const receiver = state.orderReceiver;
+  const orders = state.workOrders.filter((order) => !receiver
+    || (receiver === "me" ? order.assigned_user_id === state.user?.id : order.department === receiver));
+  const today = dateAfterDays(0);
+  const matches = {
+    all: () => true,
+    open: (order) => order.status !== "completed",
+    late: orderIsOverdue,
+    today: (order) => order.status !== "completed" && order.due_date === today,
+    assigned: (order) => order.status === "assigned",
+    in_progress: (order) => order.status === "in_progress",
+    completed: (order) => order.status === "completed",
   };
-  const filter = ["all", "assigned", "in_progress", "completed"].includes(state.orderFilter)
-    ? state.orderFilter
-    : "all";
+  const counts = Object.fromEntries(Object.entries(matches).map(([key, match]) => [key, orders.filter(match).length]));
+  const filter = matches[state.orderFilter] ? state.orderFilter : "all";
   state.orderFilter = filter;
 
-  const tabLabels = { all: "Tümü", assigned: "Atandı", in_progress: "Çalışma sürüyor", completed: "Tamamlandı" };
+  const tabLabels = { all: "Tümü", open: "Açık", late: "Geciken", today: "Bugün bitecek", assigned: "Atandı", in_progress: "Çalışma sürüyor", completed: "Tamamlandı" };
   for (const button of $$("#workOrderStatusTabs [data-order-status]")) {
     const key = button.dataset.orderStatus;
     button.textContent = `${tabLabels[key]} (${counts[key] ?? 0})`;
@@ -1913,20 +2397,21 @@ function renderWorkOrders() {
   }
 
   const exportParams = new URLSearchParams({ status: filter });
+  if (receiver) exportParams.set("receiver", receiver);
   if (state.selectedDistrict) exportParams.set("district", state.selectedDistrict);
   if (state.regionBounds) exportParams.set("bbox", boundsParam(state.regionBounds));
   $("#workOrderCsvExport").href = `/api/work-orders/export.csv?${exportParams}`;
 
   const list = $("#workOrderList");
-  const visible = orders.filter((order) => filter === "all" || order.status === filter);
+  const visible = orders.filter(matches[filter]);
   if (!visible.length) {
-    const message = orders.length
-      ? "Seçilen duruma uygun iş emri yok."
-      : "Henüz iş emri yok. Bir bulguyu onayladığınızda iş emri oluşturabilirsiniz.";
+    const message = state.workOrders.length
+      ? "Bu seçime uygun iş emri yok."
+      : "Henüz iş emri yok. Bir vatandaş bildiriminden veya onayladığınız bulgudan iş emri oluşturabilirsiniz.";
     list.innerHTML = `
       <div class="empty-state">
         <p>${escapeHtml(message)}</p>
-        ${orders.length ? "" : '<button class="button-secondary" type="button" data-goto-map>Haritaya git</button>'}
+        ${state.workOrders.length ? "" : '<button class="button-secondary" type="button" data-goto-map>Haritaya git</button>'}
       </div>`;
     return;
   }
@@ -1937,6 +2422,8 @@ function focusOrder(orderId) {
   let card = document.getElementById(`work-order-${orderId}`);
   if (!card) {
     state.orderFilter = "all";
+    state.orderReceiver = "";
+    $("#orderReceiver").value = "";
     renderWorkOrders();
     card = document.getElementById(`work-order-${orderId}`);
   }
@@ -1945,6 +2432,109 @@ function focusOrder(orderId) {
   card.scrollIntoView({ behavior: "auto", block: "center" });
   card.classList.add("highlight");
   window.setTimeout(() => card.classList.remove("highlight"), 2200);
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Fotoğraf okunamadı."));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function photoForUpload(file) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    throw new Error("Fotoğraf JPEG, PNG veya WebP biçiminde olmalıdır.");
+  }
+  if (file.size > 5 * 1024 * 1024) throw new Error("Fotoğraf en fazla 5 MB olabilir.");
+  return readFileAsDataUrl(file);
+}
+
+async function uploadAfterPhoto(orderId, file) {
+  if (!canManage() || state.verificationBusy) return;
+  state.verificationBusy = true;
+  delete state.verificationErrors[orderId];
+  renderWorkOrders();
+  try {
+    await fetchJson(`/api/work-orders/${encodeURIComponent(orderId)}/verification/photo`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ photo_data: await photoForUpload(file) }),
+    });
+    await loadWorkOrders();
+    showNotice("Fotoğraf eklendi. İki fotoğrafı karşılaştırıp kararı verin.");
+  } catch (error) {
+    state.verificationErrors[orderId] = `Fotoğraf eklenemedi. ${error.message}`;
+    showNotice(state.verificationErrors[orderId]);
+  } finally {
+    state.verificationBusy = false;
+    renderWorkOrders();
+  }
+}
+
+async function patchOrder(orderId, changes) {
+  await fetchJson(`/api/work-orders/${encodeURIComponent(orderId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  // Süzgeç açıksa kart gözden kaybolmasın: iş emrinin yeni durumuna geç.
+  if (["assigned", "in_progress", "completed"].includes(state.orderFilter) && changes.status) state.orderFilter = changes.status;
+  await loadWorkOrders();
+  await loadCitizenReports();
+  void loadOverview();
+}
+
+async function startOrder(button) {
+  const orderId = button.dataset.orderStart;
+  button.disabled = true;
+  try {
+    await patchOrder(orderId, { status: "in_progress" });
+    showNotice("Çalışma başlatıldı.");
+    focusOrder(orderId);
+  } catch (error) {
+    if (button.isConnected) button.disabled = false;
+    showNotice(`İş emri güncellenemedi. ${error.message}`);
+  }
+}
+
+function openCompleteDialog(orderId) {
+  const order = state.workOrders.find((item) => item.id === orderId);
+  if (!order || !canManage()) return;
+  state.completeOrderId = orderId;
+  $("#completeForm").reset();
+  $("#completeNote").value = order.resolution_note || "";
+  $("#completeOrderTitle").textContent = `${order.title} · No: ${order.id.slice(0, 8).toUpperCase()}`;
+  $("#completeDialogError").textContent = "";
+  $("#submitComplete").disabled = false;
+  $("#completeDialog").showModal();
+}
+
+async function submitCompleteDialog() {
+  const orderId = state.completeOrderId;
+  if (!orderId) return;
+  const note = $("#completeNote").value.trim();
+  const file = $("#completePhoto").files[0];
+  const errorLine = $("#completeDialogError");
+  errorLine.textContent = "";
+  if (!note) {
+    errorLine.textContent = "Yapılan işi kısaca yazın.";
+    return;
+  }
+  $("#submitComplete").disabled = true;
+  try {
+    if (file) await photoForUpload(file);
+    await patchOrder(orderId, { status: "completed", resolution_note: note });
+    $("#completeDialog").close();
+    showNotice("İş emri tamamlandı.");
+    if (file) await uploadAfterPhoto(orderId, file);
+    focusOrder(orderId);
+  } catch (error) {
+    errorLine.textContent = `Kaydedilemedi. ${error.message}`;
+  } finally {
+    $("#submitComplete").disabled = false;
+  }
 }
 
 async function captureVerificationPhoto(orderId) {
@@ -2010,6 +2600,7 @@ async function submitVerificationVerdict(orderId, verdict, note) {
 async function loadCitizenReports() {
   state.citizenReports = await fetchJson("/api/citizen-reports");
   renderCitizenReports();
+  renderHome();
 }
 
 function renderCitizenReports() {
@@ -2044,8 +2635,11 @@ function renderCitizenReports() {
     let actions = "";
     if (editable) {
       const buttons = [];
+      if (status === "new" || status === "under_review") {
+        buttons.push(`<button class="primary-button" type="button" data-report-order="${id}">İş emri oluştur</button>`);
+      }
       if (status === "new") {
-        buttons.push(`<button class="primary-button" type="button" data-report-action="review" data-report-id="${id}">İncelemeye al</button>`);
+        buttons.push(`<button class="button-secondary" type="button" data-report-action="review" data-report-id="${id}">İncelemeye al</button>`);
       }
       if (status === "new" || status === "under_review") {
         buttons.push(`<button class="button-secondary" type="button" data-report-action="reject" data-report-id="${id}">Uygun değil</button>`);
@@ -2053,34 +2647,10 @@ function renderCitizenReports() {
       if (status === "rejected") {
         buttons.push(`<button class="button-secondary" type="button" data-report-action="review" data-report-id="${id}">Yeniden incelemeye al</button>`);
       }
-      if (status === "under_review") {
-        const suggested = suggestedDepartmentByCategory[report.category] ?? "Fen İşleri";
-        actions += `
-          <form class="order-form citizen-order-form" data-report-id="${id}">
-            <div class="form-row">
-              <div>
-                <label for="report-department-${id}">Sorumlu birim</label>
-                <select id="report-department-${id}" name="department">
-                  ${workOrderDepartments.map((department) =>
-                    `<option value="${escapeHtml(department)}" ${department === suggested ? "selected" : ""}>${escapeHtml(department)}</option>`
-                  ).join("")}
-                </select>
-              </div>
-              <div>
-                <label for="report-priority-${id}">Öncelik</label>
-                <select id="report-priority-${id}" name="priority">
-                  ${Object.entries(workOrderPriorityLabels).map(([value, label]) =>
-                    `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`
-                  ).join("")}
-                </select>
-              </div>
-            </div>
-            <label for="report-due-${id}">Hedef tarih</label>
-            <input id="report-due-${id}" name="due_date" type="date">
-            <button class="primary-button" type="submit">İş emri oluştur</button>
-          </form>`;
+      if (report.photo_available && (status === "new" || status === "under_review")) {
+        buttons.push(`<button class="button-secondary" type="button" data-report-suggest="${id}">Fotoğraf için model önerisi al</button>`);
       }
-      if (buttons.length) actions += `<div class="inline-actions">${buttons.join("")}</div>`;
+      if (buttons.length) actions = `<div class="inline-actions">${buttons.join("")}</div>`;
     }
 
     const orderSummary = report.work_order_id
@@ -2114,9 +2684,28 @@ function renderCitizenReports() {
           </div>
         </div>
         ${orderSummary}
+        <p class="model-suggestion" role="status">${escapeHtml(state.reportSuggestions[report.id] ?? "")}</p>
         ${actions}
       </article>`;
   }).join("");
+}
+
+async function suggestReportCategory(button) {
+  const reportId = button.dataset.reportSuggest;
+  const report = state.citizenReports.find((item) => item.id === reportId);
+  button.disabled = true;
+  button.textContent = "Fotoğrafa bakılıyor…";
+  try {
+    const result = await fetchJson(`/api/citizen-reports/${encodeURIComponent(reportId)}/suggestion`, { method: "POST" });
+    const label = citizenCategoryLabels[result.category] ?? result.category;
+    const same = result.category === report?.category ? "Vatandaşın seçtiği türle aynı." : "Vatandaşın seçtiği türden farklı.";
+    state.reportSuggestions[reportId] = result.certain
+      ? `Model önerisi: ${label} (%${Math.round(result.confidence * 100)}). ${same} Karar sizin.`
+      : `Model emin değil; en yakın tür: ${label} (%${Math.round(result.confidence * 100)}). Fotoğrafa siz bakın.`;
+  } catch (error) {
+    state.reportSuggestions[reportId] = `Öneri alınamadı. ${error.message}`;
+  }
+  renderCitizenReports();
 }
 
 async function updateCitizenReport(reportId, status) {
@@ -2228,7 +2817,7 @@ async function downloadAreaSummary() {
       if (!counts.total) continue;
       rows.push([
         selectionLabel(),
-        Number(CONFIDENCE).toFixed(2),
+        Number(CONFIDENCE).toFixed(2).replace(".", ","),
         classLabels[className] ?? className,
         counts.total,
         counts.approved,
@@ -2238,7 +2827,7 @@ async function downloadAreaSummary() {
     }
     rows.push([
       "TOPLAM",
-      Number(CONFIDENCE).toFixed(2),
+      Number(CONFIDENCE).toFixed(2).replace(".", ","),
       "Tüm sınıflar",
       summary.total,
       summary.approved,
@@ -2247,8 +2836,8 @@ async function downloadAreaSummary() {
     ]);
     const csv = rows.map((row) => row.map((cell) => {
       const text = String(cell ?? "");
-      return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-    }).join(",")).join("\r\n");
+      return /[";\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    }).join(";")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
@@ -2738,12 +3327,30 @@ document.querySelector(".view-tabs").addEventListener("click", (event) => {
   if (!button) return;
   showView(button.dataset.viewTab);
   window.scrollTo({ top: 0, behavior: "auto" });
+  if (button.dataset.viewTab === "home") void refreshHome();
+  if (button.dataset.viewTab === "users") {
+    loadUsers().catch((error) => showNotice(`Kullanıcılar yüklenemedi. ${error.message}`));
+  }
   // Sayfa açıkken gelen yeni bildirimler de görünsün.
   if (button.dataset.viewTab === "reports") {
     loadCitizenReports()
       .then(loadOverview)
       .catch((error) => showNotice(`Vatandaş bildirimleri yüklenemedi. ${error.message}`));
   }
+});
+
+$("#homeSection").addEventListener("click", (event) => {
+  const target = event.target.closest("[data-home-tile], [data-home-order], [data-home-report], [data-home-finding]");
+  if (!target) return;
+  const { homeTile, homeOrder, homeReport, homeFinding } = target.dataset;
+  if (homeTile) openHomeTile(homeTile);
+  else if (homeOrder) focusOrder(homeOrder);
+  else if (homeReport) void openCitizenReport(homeReport);
+  else openFinding(homeFinding);
+});
+$("#orderReceiver").addEventListener("change", (event) => {
+  state.orderReceiver = event.target.value;
+  renderWorkOrders();
 });
 
 $("#toggleBoxes").addEventListener("click", () => {
@@ -2896,10 +3503,35 @@ $("#confirmEliminate").addEventListener("click", () => {
   );
 });
 
-$("#findingOrderForm").addEventListener("submit", (event) => {
-  event.preventDefault();
-  void createFindingOrder();
+$("#openFindingOrder").addEventListener("click", () => {
+  const record = getReviewRecord();
+  const detection = record?.detections.find((item) => item.id === state.selectedFindingId);
+  if (detection) openOrderDialog(findingOrderDraft(record, detection));
 });
+
+$("#orderCreateForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  void submitOrderDialog();
+});
+$("#orderCreateForm").addEventListener("input", (event) => {
+  const name = event.target.name;
+  if (["title", "instructions", "department"].includes(name)) state.orderDraft?.touched.add(name);
+  if (name === "job_type") applyJobType(event.target.value);
+  renderOrderSummaryLine();
+});
+$("#findOrderAddress").addEventListener("click", () => { void findOrderAddress(); });
+$("#orderDueDate").addEventListener("change", (event) => setDueDate(event.target.value));
+$("#orderDialog").addEventListener("click", (event) => {
+  const chip = event.target.closest("[data-due-days]");
+  if (chip) setDueDate(dateAfterDays(Number(chip.dataset.dueDays)));
+});
+$("#completeForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  void submitCompleteDialog();
+});
+for (const button of $$("[data-close-dialog]")) {
+  button.addEventListener("click", () => button.closest("dialog").close());
+}
 
 $("#goToOrder").addEventListener("click", () => {
   const orderId = $("#goToOrder").dataset.orderId;
@@ -2917,6 +3549,16 @@ $("#workOrderList").addEventListener("click", (event) => {
   const gotoButton = event.target.closest("[data-goto-map]");
   if (gotoButton) {
     showView("map");
+    return;
+  }
+  const startButton = event.target.closest("[data-order-start]");
+  if (startButton) {
+    void startOrder(startButton);
+    return;
+  }
+  const completeButton = event.target.closest("[data-order-complete]");
+  if (completeButton) {
+    openCompleteDialog(completeButton.dataset.orderComplete);
     return;
   }
   const verifyButton = event.target.closest("[data-order-verify]");
@@ -2940,6 +3582,11 @@ $("#workOrderList").addEventListener("click", (event) => {
   void openFrame(frameButton.dataset.openOrderFrame, frameButton.dataset.detectionId || null, "orders");
 });
 
+$("#workOrderList").addEventListener("change", (event) => {
+  const input = event.target.closest("[data-after-photo]");
+  if (input?.files[0]) void uploadAfterPhoto(input.dataset.afterPhoto, input.files[0]);
+});
+
 $("#workOrderList").addEventListener("submit", async (event) => {
   const form = event.target.closest(".order-form");
   if (!form) return;
@@ -2956,20 +3603,18 @@ $("#workOrderList").addEventListener("submit", async (event) => {
   const submitButton = form.querySelector('button[type="submit"]');
   if (submitButton) submitButton.disabled = true;
   try {
-    await fetchJson(`/api/work-orders/${encodeURIComponent(form.dataset.orderId)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        department: values.get("department"),
-        status,
-        resolution_note: resolutionNote,
-        priority: values.get("priority") || "normal",
-        due_date: values.get("due_date") || "",
-      }),
+    await patchOrder(form.dataset.orderId, {
+      department: values.get("department"),
+      job_type: values.get("job_type") ?? "",
+      assigned_user_id: Number(values.get("assigned_user_id")) || 0,
+      assignee: values.get("assignee") ?? "",
+      address: values.get("address") ?? "",
+      instructions: values.get("instructions") ?? "",
+      status,
+      resolution_note: resolutionNote,
+      priority: values.get("priority") || "normal",
+      due_date: values.get("due_date") || "",
     });
-    await loadWorkOrders();
-    await loadCitizenReports();
-    void loadOverview();
     showNotice("İş emri güncellendi.");
   } catch (error) {
     if (submitButton?.isConnected) submitButton.disabled = false;
@@ -2985,41 +3630,95 @@ $("#citizenReportTabs").addEventListener("click", (event) => {
 });
 
 $("#citizenReportList").addEventListener("click", (event) => {
+  const orderButton = event.target.closest("[data-report-order]");
+  if (orderButton) {
+    const report = state.citizenReports.find((item) => item.id === orderButton.dataset.reportOrder);
+    if (report) openOrderDialog(reportOrderDraft(report));
+    return;
+  }
+  const suggestButton = event.target.closest("[data-report-suggest]");
+  if (suggestButton) {
+    void suggestReportCategory(suggestButton);
+    return;
+  }
   const button = event.target.closest("[data-report-action]");
   if (!button || !canManage()) return;
   const status = button.dataset.reportAction === "review" ? "under_review" : "rejected";
   void updateCitizenReport(button.dataset.reportId, status);
 });
 
-$("#citizenReportList").addEventListener("submit", async (event) => {
-  const form = event.target.closest(".citizen-order-form");
-  if (!form) return;
-  event.preventDefault();
-  if (!canManage()) return;
-  const submitButton = form.querySelector('button[type="submit"]');
-  if (submitButton) submitButton.disabled = true;
+/* Kullanıcı yönetimi */
+
+const roleLabels = { admin: "Yönetici", reviewer: "İncelemeci", viewer: "Salt okunur" };
+
+async function loadUsers() {
+  state.users = await fetchJson("/api/users");
+  $("#userList").innerHTML = state.users.map((item) => {
+    const self = item.id === state.user?.id;
+    const disabled = self ? "disabled" : "";
+    return `
+      <article class="user-row${item.active ? "" : " inactive"}" data-user-id="${item.id}">
+        <div>
+          <strong>${escapeHtml(item.username)}</strong>
+          <small>${self ? "Bu sizin hesabınız" : item.active ? "Giriş yapabilir" : "Girişi kapalı"} · ${escapeHtml(formatEpochSeconds(item.created_at))} tarihinde eklendi</small>
+        </div>
+        <select data-user-role aria-label="${escapeHtml(item.username)} yetkisi" ${disabled}>
+          ${Object.entries(roleLabels).map(([value, label]) => `<option value="${value}" ${item.role === value ? "selected" : ""}>${label}</option>`).join("")}
+        </select>
+        <button class="button-secondary" type="button" data-user-active="${item.active ? "0" : "1"}" ${disabled}>${item.active ? "Girişi kapat" : "Girişi aç"}</button>
+        <form class="user-password" data-user-password>
+          <input type="password" name="password" minlength="12" maxlength="256" autocomplete="new-password" placeholder="Yeni parola (en az 12)" aria-label="${escapeHtml(item.username)} için yeni parola" required>
+          <button class="button-secondary" type="submit">Parolayı değiştir</button>
+        </form>
+      </article>`;
+  }).join("");
+}
+
+async function updateUser(userId, changes, message) {
   try {
-    const values = new FormData(form);
-    const order = await fetchJson(`/api/citizen-reports/${encodeURIComponent(form.dataset.reportId)}/work-orders`, {
+    await fetchJson(`/api/users/${encodeURIComponent(userId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(changes),
+    });
+    showNotice(message);
+  } catch (error) {
+    showNotice(`Kullanıcı güncellenemedi. ${error.message}`);
+  }
+  await loadUsers().catch((error) => showNotice(error.message));
+}
+
+$("#userForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const values = Object.fromEntries(new FormData(form));
+  try {
+    const created = await fetchJson("/api/users", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        department: values.get("department"),
-        priority: values.get("priority") || "normal",
-        due_date: values.get("due_date") || "",
-      }),
+      body: JSON.stringify(values),
     });
-    await loadWorkOrders();
-    await loadCitizenReports();
-    await loadGeoPoints();
-    void loadOverview();
-    const created = state.workOrders.find((item) => item.id === order.id);
-    showNotice(`İş emri oluşturuldu: ${created?.title ?? "Vatandaş bildirimi"} · ${created?.department ?? ""}.`);
-    focusOrder(order.id);
+    form.reset();
+    await loadUsers();
+    showNotice(`${created.username} eklendi.`);
   } catch (error) {
-    if (submitButton?.isConnected) submitButton.disabled = false;
-    showNotice(`İş emri oluşturulamadı. ${error.message}`);
+    showNotice(`Kullanıcı eklenemedi. ${error.message}`);
   }
+});
+$("#userList").addEventListener("change", (event) => {
+  if (!event.target.matches("[data-user-role]")) return;
+  void updateUser(event.target.closest("[data-user-id]").dataset.userId, { role: event.target.value }, "Yetki değiştirildi.");
+});
+$("#userList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-user-active]");
+  if (!button) return;
+  const active = button.dataset.userActive === "1";
+  void updateUser(button.closest("[data-user-id]").dataset.userId, { active }, active ? "Giriş açıldı." : "Giriş kapatıldı.");
+});
+$("#userList").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const password = String(new FormData(event.target).get("password") ?? "");
+  void updateUser(event.target.closest("[data-user-id]").dataset.userId, { password }, "Parola değiştirildi.");
 });
 
 document.addEventListener("keydown", (event) => {

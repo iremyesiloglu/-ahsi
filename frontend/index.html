@@ -5,22 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Düzce Erişilebilirlik İnceleme</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/styles.css?v=20261227-19">
+  <link rel="stylesheet" href="/styles.css?v=20261228-3">
 </head>
 <body>
   <section id="loginScreen" class="auth-screen">
+    <div class="welcome">
+    <div class="welcome-head">
+      <span class="section-kicker">DÜZCE · PROTOTİP</span>
+      <h1>Kaldırımda engel mi var?</h1>
+      <p class="report-description">Tekerlekli sandalye, bebek arabası veya bastonla geçişi zorlaştıran sorunları bildirin. Hesap açmanız gerekmez.</p>
+    </div>
+    <nav class="welcome-links" aria-label="Vatandaş işlemleri">
+      <a href="/citizen-report.html#bildir"><strong>Sorun bildir</strong><span>Konum ve fotoğraf ekleyin</span></a>
+      <a href="/citizen-report.html#takip"><strong>Bildirimimi takip et</strong><span>Takip kodunuzla durumu görün</span></a>
+      <a href="/citizen-report.html#yakinimda"><strong>Yakınımdaki sorunlar</strong><span>Belediyenin onayladığı sorunlara bakın</span></a>
+    </nav>
     <form id="loginForm" class="auth-card">
-      <span class="section-kicker">DÜZCE BELEDİYESİ · PROTOTİP</span>
-      <h1>Erişilebilirlik İnceleme</h1>
-      <p class="report-description">İlçe, konum türü veya haritada alan seçin; sokak görsellerini analiz edin ve bulguları iş emrine dönüştürün.</p>
+      <h2>Belediye çalışanı girişi</h2>
       <label for="loginUsername">Kullanıcı adı</label>
       <input id="loginUsername" name="username" autocomplete="username" required>
       <label for="loginPassword">Parola</label>
       <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
       <button class="primary-button" type="submit">Giriş yap</button>
       <p id="loginError" class="auth-message" role="status"></p>
-      <a href="/citizen-report.html">Vatandaş olarak sorun bildir</a>
     </form>
+    </div>
   </section>
 
   <header id="appHeader" class="topbar" hidden>
@@ -32,10 +41,12 @@
       </div>
     </div>
     <nav class="view-tabs" aria-label="Bölümler">
-      <button type="button" data-view-tab="map" aria-current="page">Harita</button>
+      <button type="button" data-view-tab="home" aria-current="page">Bugün</button>
+      <button type="button" data-view-tab="map">Harita</button>
       <button type="button" data-view-tab="findings">Bulgular <span id="findingsBadge" class="tab-badge" hidden></span></button>
       <button type="button" data-view-tab="orders">İş emirleri <span id="ordersBadge" class="tab-badge" hidden></span></button>
       <button type="button" data-view-tab="reports">Bildirimler <span id="reportsBadge" class="tab-badge" hidden></span></button>
+      <button id="usersTab" type="button" data-view-tab="users" hidden>Kullanıcılar</button>
     </nav>
     <div class="topbar-meta">
       <span id="currentUser"></span>
@@ -43,8 +54,17 @@
     </div>
   </header>
 
-  <main id="appMain" class="page-shell" data-view="map" hidden>
+  <main id="appMain" class="page-shell" data-view="home" hidden>
     <p id="appNotice" class="app-notice" role="status" aria-live="polite" popover="manual"></p>
+
+    <section id="homeSection" class="view-home" aria-labelledby="homeTitle">
+      <div class="home-head">
+        <h2 id="homeTitle">Bugün</h2>
+        <p id="homeSummary" class="report-description" role="status"></p>
+      </div>
+      <div id="homeTiles" class="home-tiles"></div>
+      <div id="homeLists" class="home-lists"></div>
+    </section>
 
     <section id="mapSection" class="panel view-map" aria-label="Harita">
       <div class="map-toolbar">
@@ -127,9 +147,22 @@
       </div>
       <div id="workOrderStatusTabs" class="filter-tabs" role="group" aria-label="İş emri durumuna göre filtrele">
         <button class="filter-chip active" type="button" data-order-status="all" aria-pressed="true">Tümü</button>
+        <button class="filter-chip" type="button" data-order-status="open" aria-pressed="false">Açık</button>
+        <button class="filter-chip" type="button" data-order-status="late" aria-pressed="false">Geciken</button>
+        <button class="filter-chip" type="button" data-order-status="today" aria-pressed="false">Bugün bitecek</button>
         <button class="filter-chip" type="button" data-order-status="assigned" aria-pressed="false">Atandı</button>
         <button class="filter-chip" type="button" data-order-status="in_progress" aria-pressed="false">Çalışma sürüyor</button>
         <button class="filter-chip" type="button" data-order-status="completed" aria-pressed="false">Tamamlandı</button>
+      </div>
+      <div class="order-receiver">
+        <label for="orderReceiver">Kime gitti</label>
+        <select id="orderReceiver">
+          <option value="">Herkes</option>
+          <option value="me">Bana gelenler</option>
+          <option value="Fen İşleri">Fen İşleri</option>
+          <option value="Ulaşım">Ulaşım</option>
+          <option value="Park ve Bahçeler">Park ve Bahçeler</option>
+        </select>
       </div>
       <div id="workOrderList" class="order-list" aria-live="polite"></div>
 
@@ -152,6 +185,35 @@
       </div>
       <div id="citizenReportList" class="order-list" aria-live="polite"></div>
     </section>
+
+    <section id="usersSection" class="panel view-users" aria-labelledby="usersTitle">
+      <div class="panel-heading">
+        <div>
+          <h2 id="usersTitle">Kullanıcılar</h2>
+          <p class="report-description">Panele girebilen çalışanlar. Bu sayfayı yalnızca yöneticiler görür.</p>
+        </div>
+      </div>
+      <form id="userForm" class="user-form">
+        <div>
+          <label for="newUsername">Kullanıcı adı</label>
+          <input id="newUsername" name="username" autocomplete="off" autocapitalize="none" minlength="3" maxlength="64" pattern="[A-Za-z0-9._\-]+" title="Harf, sayı, nokta, _ ve - kullanın; Türkçe karakter ve boşluk olmasın" required>
+        </div>
+        <div>
+          <label for="newUserPassword">Geçici parola (en az 12 karakter)</label>
+          <input id="newUserPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+        </div>
+        <div>
+          <label for="newUserRole">Yetki</label>
+          <select id="newUserRole" name="role">
+            <option value="reviewer">İncelemeci: karar verir, iş emri açar</option>
+            <option value="viewer">Salt okunur: yalnızca görür</option>
+            <option value="admin">Yönetici: kullanıcıları da yönetir</option>
+          </select>
+        </div>
+        <button class="primary-button" type="submit">Kullanıcı ekle</button>
+      </form>
+      <div id="userList" class="user-list" aria-live="polite"></div>
+    </section>
   </main>
 
   <dialog id="placeScreen" class="place-screen" aria-labelledby="galleryTitle">
@@ -171,7 +233,10 @@
       <div class="review-grid">
         <div class="review-image">
           <div class="image-heading">
-            <h2 id="imageName">Görsel seçilmedi</h2>
+            <div>
+              <h2 id="imageName">Görsel seçilmedi</h2>
+              <p id="imageCaptured" class="capture-date"></p>
+            </div>
             <div class="viewer-toolbar" role="group" aria-label="Görsel araçları">
               <button id="analyzeFrame" class="primary-button" type="button">Analiz et</button>
               <button id="toggleBoxes" class="button-secondary" type="button" aria-pressed="true">Kutuları gizle</button>
@@ -229,30 +294,9 @@
             </div>
 
             <div id="findingOrderBox" class="order-box" hidden>
-              <h3>İş emri oluştur</h3>
-              <p class="report-description">Bulgu onaylandı. Sorumlu birim, öncelik ve hedef tarihi seçip iş emrini oluşturun.</p>
-              <form id="findingOrderForm">
-                <label for="findingDepartment">Sorumlu birim</label>
-                <select id="findingDepartment" name="department" required>
-                  <option value="Fen İşleri">Fen İşleri</option>
-                  <option value="Ulaşım">Ulaşım</option>
-                  <option value="Park ve Bahçeler">Park ve Bahçeler</option>
-                </select>
-                <div class="form-row">
-                  <div>
-                    <label for="findingPriority">Öncelik</label>
-                    <select id="findingPriority" name="priority">
-                      <option value="normal">Normal</option>
-                      <option value="urgent">Acil</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label for="findingDueDate">Hedef tarih</label>
-                    <input id="findingDueDate" name="due_date" type="date">
-                  </div>
-                </div>
-                <button class="primary-button" type="submit">İş emri oluştur</button>
-              </form>
+              <h3>Sırada: iş emri</h3>
+              <p class="report-description">Bulgu onaylandı. İşi, gideceği birimi ve son tarihi seçip sahaya gönderin.</p>
+              <button id="openFindingOrder" class="primary-button" type="button">İş emri oluştur</button>
             </div>
 
             <div id="existingOrderBox" class="order-box" hidden>
@@ -261,6 +305,7 @@
               <button id="goToOrder" class="button-secondary" type="button">İş emrine git</button>
             </div>
 
+            <p id="findingReviewer" class="report-description" hidden></p>
             <p id="reviewFeedback" class="feedback-line" role="status" aria-live="polite"></p>
           </div>
           <div id="noFindingMessage" class="empty-report" hidden>
@@ -312,6 +357,118 @@
     </div>
   </dialog>
 
+  <dialog id="orderDialog" class="task-dialog" aria-labelledby="orderDialogTitle">
+    <form id="orderCreateForm" class="task-form">
+      <div class="task-head">
+        <h2 id="orderDialogTitle">İş emri oluştur</h2>
+        <button class="button-secondary" type="button" data-close-dialog>✕ Vazgeç</button>
+      </div>
+      <div class="order-create-grid">
+        <aside class="order-problem">
+          <div id="orderProblemPhoto"></div>
+          <h3 id="orderProblemTitle"></h3>
+          <p id="orderProblemText"></p>
+          <dl id="orderProblemFacts" class="fact-list"></dl>
+        </aside>
+        <div class="order-fields">
+          <section class="order-step" aria-labelledby="stepWhat">
+            <h3 id="stepWhat"><span aria-hidden="true">1</span> Ne yapılacak?</h3>
+            <fieldset class="choice-group">
+              <legend>İş türü</legend>
+              <div id="orderJobTypes" class="choice-row"></div>
+            </fieldset>
+            <label for="orderTitle">İşin başlığı</label>
+            <input id="orderTitle" name="title" minlength="4" maxlength="160" required>
+            <label for="orderInstructions">Ekibe açıklama</label>
+            <textarea id="orderInstructions" name="instructions" rows="3" maxlength="2000"></textarea>
+            <p class="field-hint">Sorun türüne göre önerildi, değiştirebilirsiniz.</p>
+          </section>
+
+          <section class="order-step" aria-labelledby="stepWho">
+            <h3 id="stepWho"><span aria-hidden="true">2</span> Kime gidecek?</h3>
+            <fieldset class="choice-group">
+              <legend>Birim</legend>
+              <div class="choice-row">
+                <label><input type="radio" name="department" value="Fen İşleri" required><span>Fen İşleri</span></label>
+                <label><input type="radio" name="department" value="Ulaşım"><span>Ulaşım</span></label>
+                <label><input type="radio" name="department" value="Park ve Bahçeler"><span>Park ve Bahçeler</span></label>
+              </div>
+            </fieldset>
+            <p class="field-hint">Birim adları örnektir; belediyenin kendi birimleriyle değiştirilir.</p>
+            <div class="form-row">
+              <div>
+                <label for="orderAssignedUser">Çalışan</label>
+                <select id="orderAssignedUser" name="assigned_user_id"></select>
+              </div>
+              <div>
+                <label for="orderAssignee">Saha ekibi (isteğe bağlı)</label>
+                <input id="orderAssignee" name="assignee" maxlength="80" list="assigneeOptions" autocomplete="off" placeholder="Örn. 2. ekip">
+                <datalist id="assigneeOptions"></datalist>
+              </div>
+            </div>
+          </section>
+
+          <section class="order-step" aria-labelledby="stepWhere">
+            <h3 id="stepWhere"><span aria-hidden="true">3</span> Nerede?</h3>
+            <label for="orderAddress">Adres</label>
+            <div class="input-with-button">
+              <input id="orderAddress" name="address" maxlength="300" autocomplete="off" placeholder="Mahalle, cadde, yakınındaki yer">
+              <button id="findOrderAddress" class="button-secondary" type="button">Konumdan bul</button>
+            </div>
+            <p id="orderAddressStatus" class="field-hint" role="status"></p>
+          </section>
+
+          <section class="order-step" aria-labelledby="stepWhen">
+            <h3 id="stepWhen"><span aria-hidden="true">4</span> Ne zamana kadar?</h3>
+            <label for="orderDueDate">Son tarih</label>
+            <div class="due-row">
+              <input id="orderDueDate" name="due_date" type="date" required>
+              <div class="choice-row" role="group" aria-label="Hızlı tarih seçimi">
+                <button type="button" class="filter-chip" data-due-days="3">3 gün</button>
+                <button type="button" class="filter-chip" data-due-days="7">1 hafta</button>
+                <button type="button" class="filter-chip" data-due-days="14">2 hafta</button>
+                <button type="button" class="filter-chip" data-due-days="30">30 gün</button>
+              </div>
+            </div>
+            <fieldset class="choice-group">
+              <legend>Öncelik</legend>
+              <div class="choice-row">
+                <label><input type="radio" name="priority" value="normal" checked><span>Normal</span></label>
+                <label class="choice-urgent"><input type="radio" name="priority" value="urgent"><span>Acil</span></label>
+              </div>
+            </fieldset>
+          </section>
+        </div>
+      </div>
+      <div class="task-foot">
+        <div>
+          <p id="orderSummaryLine" class="order-summary-line" aria-live="polite"></p>
+          <p id="orderDialogError" class="auth-message" role="alert"></p>
+        </div>
+        <button id="submitOrder" class="primary-button" type="submit">İş emrini gönder</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="completeDialog" class="task-dialog narrow" aria-labelledby="completeDialogTitle">
+    <form id="completeForm" class="task-form">
+      <div class="task-head">
+        <h2 id="completeDialogTitle">İşi tamamla</h2>
+        <button class="button-secondary" type="button" data-close-dialog>✕ Vazgeç</button>
+      </div>
+      <p id="completeOrderTitle" class="report-description"></p>
+      <label for="completeNote">Ne yapıldı?</label>
+      <textarea id="completeNote" name="resolution_note" rows="3" maxlength="2000" placeholder="Örn. Araç kaldırıldı, kaldırıma üç duba takıldı" required></textarea>
+      <label for="completePhoto">“Sonra” fotoğrafı (JPEG, PNG veya WebP)</label>
+      <input id="completePhoto" name="photo" type="file" accept="image/jpeg,image/png,image/webp">
+      <p class="field-hint">Fotoğraf eklerseniz ilk fotoğrafla yan yana görünür ve işin bittiğini onaylayabilirsiniz. Sonradan da ekleyebilirsiniz.</p>
+      <div class="task-foot">
+        <p id="completeDialogError" class="auth-message" role="alert"></p>
+        <button id="submitComplete" class="primary-button" type="submit">Tamamlandı olarak kaydet</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="imageViewer" class="image-viewer" aria-labelledby="viewerTitle">
     <div class="viewer-bar">
       <strong id="viewerTitle" class="viewer-title"></strong>
@@ -334,6 +491,6 @@
   </dialog>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/app.js?v=20261227-19"></script>
+  <script src="/app.js?v=20261228-3"></script>
 </body>
 </html>
